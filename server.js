@@ -1,0 +1,290 @@
+// Crossword Rooms: Node server with SQLite and Vercel Serverless compatibility
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const db = require('./db');
+
+const PORT = process.env.PORT || 3000;
+const PW = process.env.ADMIN_PASSWORD || 'admin';
+const clients = {};
+
+const state = r => ({
+  code: r.code,
+  title: r.title,
+  status: r.status,
+  startedAt: r.startedAt,
+  minutes: r.minutes,
+  serverNow: Date.now(),
+  players: Object.values(r.players || {}).map(p => ({ name: p.name, score: p.score })).sort((a, b) => b.score - a.score)
+});
+
+const push = code => {
+  const r = db.getRoom(code);
+  if (!r) return;
+  const s = JSON.stringify(state(r));
+  for (const res of clients[code] || []) {
+    try { res.write('data: ' + s + '\n\n'); } catch (e) {}
+  }
+};
+
+const pub = r => {
+  const isEnded = r.status === 'ended';
+  return {
+    ...state(r),
+    puzzle: {
+      rows: r.puzzle.rows,
+      cols: r.puzzle.cols,
+      isRevealed: isEnded,
+      grid: isEnded ? r.puzzle.grid : r.puzzle.grid.map(s => s.replace(/[A-Z]/g, '#')),
+      solutionGrid: isEnded ? r.puzzle.grid : undefined,
+      words: r.puzzle.words.map(w => ({
+        number: w.number,
+        direction: w.direction,
+        clue: w.clue,
+        row: w.row,
+        col: w.col,
+        answer: isEnded ? w.answer : '_'.repeat(w.answer.length)
+      }))
+    }
+  };
+};
+
+function score(r, entries) {
+  let sc = 0;
+  const ok = new Set();
+  const e = entries || {};
+  for (const w of r.puzzle.words) {
+    const ks = [];
+    let all = true;
+    for (let i = 0; i < w.answer.length; i++) {
+      const R = w.row + (w.direction === 'down' ? i : 0);
+      const C = w.col + (w.direction === 'across' ? i : 0);
+      ks.push(R + ',' + C);
+      if (String(e[R + ',' + C] || '').toUpperCase() !== w.answer[i]) all = false;
+    }
+    if (all) {
+      sc += w.answer.length;
+      ks.forEach(k => ok.add(k));
+    }
+  }
+  return { score: sc, ok: [...ok] };
+}
+
+// Background timer ticker (for persistent server)
+const roomTimer = setInterval(() => {
+  const rooms = db.getAllRooms();
+  for (const r of Object.values(rooms)) {
+    if (r.status === 'live' && Date.now() >= r.startedAt + r.minutes * 60000) {
+      r.status = 'ended';
+      db.saveRoom(r);
+      push(r.code);
+    }
+  }
+}, 1000);
+if (roomTimer && roomTimer.unref) roomTimer.unref();
+
+const json = (res, code, o) => {
+  res.writeHead(code, {
+    'content-type': 'application/json; charset=utf-8',
+    'access-control-allow-origin': '*',
+    'access-control-allow-headers': '*'
+  });
+  res.end(JSON.stringify(o));
+};
+
+const body = req => {
+  if (req.body && typeof req.body === 'object') return Promise.resolve(req.body);
+  return new Promise(ok => {
+    let b = '';
+    req.on('data', d => {
+      b += d;
+      if (b.length > 3e6) req.destroy();
+    });
+    req.on('end', () => {
+      try { ok(JSON.parse(b || '{}')); } catch { ok({}); }
+    });
+  });
+};
+
+const isAdmin = req => {
+  const a = Buffer.from(String(req.headers['x-admin-password'] || ''));
+  const b = Buffer.from(PW);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+};
+
+const handler = async (req, res) => {
+  const u = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
+  const p = u.pathname;
+  const m = req.method;
+
+  if (m === 'OPTIONS') {
+    res.writeHead(200, {
+      'access-control-allow-origin': '*',
+      'access-control-allow-methods': 'GET,POST,OPTIONS',
+      'access-control-allow-headers': '*'
+    });
+    return res.end();
+  }
+
+  try {
+    // Serve frontend for non-API routes
+    if (!p.startsWith('/api/')) {
+      const htmlPath = path.join(__dirname, 'public', 'index.html');
+      if (fs.existsSync(htmlPath)) {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        return res.end(fs.readFileSync(htmlPath));
+      }
+    }
+
+    // Admin endpoints
+    if (p.startsWith('/api/admin/')) {
+      if (!isAdmin(req)) return json(res, 401, { error: 'Wrong admin password' });
+
+      if (p === '/api/admin/rooms' && m === 'GET') {
+        const rooms = db.getAllRooms();
+        const list = Object.values(rooms)
+          .sort((a, b) => b.created - a.created)
+          .map(r => state(r));
+        return json(res, 200, list);
+      }
+
+      if (p === '/api/admin/rooms' && m === 'POST') {
+        const b = await body(req);
+        if (!b.puzzle || !b.puzzle.words || !b.puzzle.grid) {
+          return json(res, 400, { error: 'Bad puzzle structure' });
+        }
+        let code;
+        do {
+          code = crypto.randomBytes(4).toString('hex').slice(0, 5).toUpperCase();
+        } while (db.getRoom(code));
+
+        const newRoom = {
+          code,
+          title: String(b.puzzle.title || 'Crossword').slice(0, 80),
+          puzzle: b.puzzle,
+          minutes: Math.max(1, Math.min(240, Number(b.minutes) || 10)),
+          status: 'lobby',
+          startedAt: 0,
+          created: Date.now(),
+          players: {}
+        };
+        db.saveRoom(newRoom);
+        return json(res, 200, { code });
+      }
+
+      const mm = p.match(/^\/api\/admin\/rooms\/(\w+)\/(start|end|delete)$/);
+      if (mm && m === 'POST') {
+        const code = mm[1].toUpperCase();
+        const action = mm[2];
+        const r = db.getRoom(code);
+        if (!r) return json(res, 404, { error: 'No room found' });
+
+        if (action === 'start' && r.status === 'lobby') {
+          r.status = 'live';
+          r.startedAt = Date.now();
+          db.saveRoom(r);
+          push(r.code);
+        } else if (action === 'end') {
+          r.status = 'ended';
+          db.saveRoom(r);
+          push(r.code);
+        } else if (action === 'delete') {
+          r.status = 'deleted';
+          push(r.code);
+          db.deleteRoom(r.code);
+        }
+        return json(res, 200, { ok: 1 });
+      }
+
+      return json(res, 404, { error: 'Not found' });
+    }
+
+    // Public room endpoints
+    const mm = p.match(/^\/api\/rooms\/(\w+)(?:\/(join|answer|events))?$/);
+    if (!mm) return json(res, 404, { error: 'Not found' });
+
+    const code = mm[1].toUpperCase();
+    const sub = mm[2];
+    const r = db.getRoom(code);
+    if (!r) return json(res, 404, { error: 'Room not found' });
+
+    // Room info / state
+    if (!sub && m === 'GET') {
+      return json(res, 200, r.status === 'lobby' ? state(r) : pub(r));
+    }
+
+    // Server-Sent Events (SSE)
+    if (sub === 'events') {
+      res.writeHead(200, {
+        'content-type': 'text/event-stream',
+        'cache-control': 'no-cache, no-transform',
+        'connection': 'keep-alive',
+        'access-control-allow-origin': '*'
+      });
+      (clients[r.code] = clients[r.code] || new Set()).add(res);
+      res.write('data: ' + JSON.stringify(state(r)) + '\n\n');
+      const hb = setInterval(() => {
+        try { res.write(': hb\n\n'); } catch (e) {}
+      }, 15000);
+      req.on('close', () => {
+        clearInterval(hb);
+        clients[r.code] && clients[r.code].delete(res);
+      });
+      return;
+    }
+
+    // Join room
+    if (sub === 'join' && m === 'POST') {
+      const b = await body(req);
+      r.players = r.players || {};
+      if (Object.keys(r.players).length >= 500) {
+        return json(res, 400, { error: 'Room is full' });
+      }
+      const pid = crypto.randomBytes(8).toString('hex');
+      r.players[pid] = {
+        name: String(b.name || 'Player').trim().slice(0, 30) || 'Player',
+        score: 0,
+        entries: {}
+      };
+      db.saveRoom(r);
+      push(r.code);
+      return json(res, 200, { pid });
+    }
+
+    // Submit answers
+    if (sub === 'answer' && m === 'POST') {
+      const b = await body(req);
+      r.players = r.players || {};
+      const pl = r.players[b.pid];
+      if (!pl) return json(res, 400, { error: 'Join room first' });
+      if (r.status !== 'live') {
+        if (r.status === 'ended') {
+          // If ended, still return score and revealed solution
+          const s = score(r, b.entries || pl.entries || {});
+          return json(res, 200, { ...s, ended: true, solution: r.puzzle.grid });
+        }
+        return json(res, 400, { error: 'Game is not live' });
+      }
+      const s = score(r, b.entries || {});
+      pl.score = s.score;
+      pl.entries = b.entries || {};
+      db.saveRoom(r);
+      push(r.code);
+      return json(res, 200, s);
+    }
+
+    return json(res, 404, { error: 'Not found' });
+  } catch (e) {
+    console.error('Server error:', e);
+    return json(res, 500, { error: 'Server error' });
+  }
+};
+
+if (require.main === module) {
+  http.createServer(handler).listen(PORT, () => {
+    console.log(`Crossword Rooms with SQLite on http://localhost:${PORT} (admin: /admin, password: ${PW === 'admin' ? 'admin (set ADMIN_PASSWORD to change)' : '(custom)'})`);
+  });
+}
+
+module.exports = handler;

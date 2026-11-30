@@ -1,0 +1,424 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Crossword Rooms</title>
+<link rel="icon" href="data:image/svg+xml,&lt;svg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27&gt;&lt;text y=%27.9em%27 font-size=%2790%27&gt;🧩&lt;/text&gt;&lt;/svg&gt;">
+<style>
+:root{--bg:#fbf7ee;--card:#fff;--tx:#0f1b2d;--mu:#5b6573;--ac:#e0a526;--bd:#d9d2c0;--ok:#1f8a4c;--bad:#c0392b;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1b2d;--card:#18273d;--tx:#f3efe4;--mu:#9fb0c8;--bd:#2c3d57;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,Arial,sans-serif}
+main{max-width:980px;margin:0 auto;padding:16px}h1{margin:.2em 0}h2{margin:.2em 0 .5em;font-size:1.1em}
+nav{margin-bottom:12px}nav a{color:var(--mu);margin-right:12px;text-decoration:none;font-weight:600}nav a.on{color:var(--ac)}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:14px;margin:12px 0}
+input,textarea,select,button{font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:8px 10px}
+textarea{width:100%;min-height:130px;font-family:ui-monospace,monospace;font-size:12.5px}
+button{background:var(--ac);color:#0f1b2d;border:0;font-weight:700;cursor:pointer}button.s{background:var(--bg);color:var(--tx);border:1px solid var(--bd)}button:disabled{opacity:.5;cursor:not-allowed}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}.mu{color:var(--mu)}.big{font-size:2em;font-weight:800;letter-spacing:.15em}
+.scroll{overflow-x:auto}.g{display:grid;gap:0;width:max-content;margin:8px 0}
+.c{width:32px;height:32px;position:relative}.c.f{background:var(--card);border:1px solid var(--tx)}.c b{position:absolute;top:0;left:2px;font-size:9px;color:var(--mu);z-index:1}
+.c span,.c input{width:100%;height:100%;border:0;background:transparent;text-align:center;font-weight:700;font-size:17px;padding:0;text-transform:uppercase;display:block;line-height:30px}
+.c.ok{background:rgba(31,138,76,.25) !important}.c.rev{background:rgba(224,165,38,.28) !important}pre{white-space:pre-wrap;word-break:break-all;max-height:260px;overflow:auto;font-size:12px;background:var(--bg);padding:8px;border-radius:8px}
+.cl{columns:2 260px}.cl p{margin:4px 0;line-height:1.4}.warn{color:var(--bad)}.pill{border:1px solid var(--bd);border-radius:99px;padding:2px 10px;font-size:12px}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:4px 6px;border-bottom:1px solid var(--bd)}
+.ans-tag{color:var(--ok);font-weight:800;letter-spacing:.05em}
+</style></head><body><main><nav id="topNav"><a href="/" id="nh">Join</a><a href="/admin" id="na">Admin</a></nav><div id="app"></div></main>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let tick,es,pollTimer,pw=sessionStorage.getItem("pw")||"";
+const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+const api=async(m,u,b,adm)=>{const r=await fetch(u,{method:m,headers:{"content-type":"application/json",...(adm?{"x-admin-password":pw}:{})},body:b?JSON.stringify(b):undefined});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||("Error "+r.status));return j};
+
+const BUILTIN={"title":"The Startup Playbook - Crossword Challenge","description":"50 engaging entrepreneurship crossword clues based on The Startup Playbook.","categories":[{"name":"Startup Foundations","questions":[{"id":1,"question":"You spot a problem, build a solution and launch a new business. What have you created?","answer":"STARTUP"},{"id":2,"question":"Before your company exists, everything begins with a thought. What is that first spark called?","answer":"IDEA"},{"id":3,"question":"Customers keep complaining about the same frustration. What should an entrepreneur identify before building a solution?","answer":"PROBLEM"},{"id":4,"question":"Your customers struggle with a problem, and you create something to fix it. What is your answer to their problem called?","answer":"SOLUTION"},{"id":5,"question":"You take the risk, bring the idea to life and accept responsibility for the business. Who are you?","answer":"FOUNDER"},{"id":6,"question":"Your product is ready, but someone must actually buy or use it. Who is the most important person in your business?","answer":"CUSTOMER"},{"id":7,"question":"You explain what you sell, the result it provides, its price and terms. What are you presenting?","answer":"OFFER"},{"id":8,"question":"A customer pays for your product because it saves time, money or effort. What useful benefit are they receiving?","answer":"VALUE"},{"id":9,"question":"A customer has something they want or must solve. What is this basic requirement called?","answer":"NEED"},{"id":10,"question":"You can code, design, cook or solve a technical challenge. What ability can help you build a business?","answer":"SKILL"}]},{"name":"Market and Validation","questions":[{"id":11,"question":"Buyers and sellers meet to exchange products or services. What is this business environment called?","answer":"MARKET"},{"id":12,"question":"Before investing money, you study customers, competitors and their needs. What process are you performing?","answer":"RESEARCH"},{"id":13,"question":"You send the same set of questions to 100 potential customers to understand their preferences. What tool are you using?","answer":"SURVEY"},{"id":14,"question":"You sit down with a customer and ask about their real experiences with a problem. What kind of conversation is this?","answer":"INTERVIEW"},{"id":15,"question":"People actively want your product and are willing to buy it. What does this signal indicate?","answer":"DEMAND"},{"id":16,"question":"Instead of targeting everyone, you focus on college students who need affordable coding tools. What have you identified?","answer":"SEGMENT"},{"id":17,"question":"Another company sells a product that solves the same customer's problem. Who are they in your business journey?","answer":"COMPETITOR"},{"id":18,"question":"Your customer could use another product, a manual method or simply do nothing. Each of these is an what?","answer":"ALTERNATIVE"},{"id":19,"question":"Customers tell you what they liked, disliked and want improved. What valuable information are they giving you?","answer":"FEEDBACK"},{"id":20,"question":"You launch your product with a small group before releasing it to the entire market. What is this trial called?","answer":"PILOT"}]},{"name":"Money and Business Models","questions":[{"id":21,"question":"Your startup sells 100 products at ₹500 each. The total money earned from those sales is called what?","answer":"REVENUE"},{"id":22,"question":"After subtracting all business costs from revenue, the money remaining is called what?","answer":"PROFIT"},{"id":23,"question":"Your business needs money immediately to pay suppliers and expenses. What readily available money does it need?","answer":"CASH"},{"id":24,"question":"You plan how much money will come in and how much you can spend next month. What are you preparing?","answer":"BUDGET"},{"id":25,"question":"Making, selling or delivering your product requires money. What is this financial requirement called?","answer":"COST"},{"id":26,"question":"A customer pays ₹1,000 for your product. What is the amount charged to the customer called?","answer":"PRICE"},{"id":27,"question":"Your selling price is higher than the relevant cost. The difference, often expressed as a percentage, is your what?","answer":"MARGIN"},{"id":28,"question":"Your business earns exactly enough to cover its total costs, with no profit or loss. What point have you reached?","answer":"BREAKEVEN"},{"id":29,"question":"Your startup has ₹3 lakh remaining and spends ₹50,000 each month. How long it can survive is its cash what?","answer":"RUNWAY"},{"id":30,"question":"Customers pay every month for continued access to your software. Which business model are you using?","answer":"SUBSCRIPTION"}]},{"name":"Branding and Marketing","questions":[{"id":31,"question":"Customers recognise your company and associate it with a particular promise and experience. What have you built?","answer":"BRAND"},{"id":32,"question":"A simple visual symbol helps people recognise your startup instantly. What is this symbol called?","answer":"LOGO"},{"id":33,"question":"Customers believe your company will deliver what it promises. What have you earned?","answer":"TRUST"},{"id":34,"question":"Your startup is known as the affordable coding platform for engineering students. How is your business distinguished in customers' minds?","answer":"POSITIONING"},{"id":35,"question":"You publish tutorials, videos and useful posts to educate and attract potential customers. What are you creating?","answer":"CONTENT"},{"id":36,"question":"You personally contact a potential customer with a relevant message about your product. What marketing activity is this?","answer":"OUTREACH"},{"id":37,"question":"A satisfied customer tells their friend to buy your product. What powerful form of marketing have you received?","answer":"REFERRAL"},{"id":38,"question":"Two businesses work together to reach customers and create mutual benefits. What is this arrangement called?","answer":"PARTNERSHIP"},{"id":39,"question":"You organise a series of advertisements and promotions to achieve one marketing goal. What are you running?","answer":"CAMPAIGN"},{"id":40,"question":"Your startup wants to reach college students interested in AI and coding. What is this intended group called?","answer":"AUDIENCE"}]},{"name":"Execution, Growth and Risk","questions":[{"id":41,"question":"You track monthly sales, customer enquiries and website visits to understand performance. Each measurement is called a what?","answer":"METRIC"},{"id":42,"question":"A website visitor becomes a paying customer after clicking the purchase button. What business process has occurred?","answer":"CONVERSION"},{"id":43,"question":"Customers continue using your product instead of leaving for competitors. What are you improving?","answer":"RETENTION"},{"id":44,"question":"A supplier suddenly increases prices, threatening your startup's profits. What uncertain threat does this represent?","answer":"RISK"},{"id":45,"question":"You decide your goals, actions and deadlines before launching your business. What are you creating?","answer":"PLAN"},{"id":46,"question":"You stop chasing every new idea and concentrate on the three most important tasks. What are you demonstrating?","answer":"FOCUS"},{"id":47,"question":"You consistently follow your routine and complete important work even when motivation is low. What quality are you showing?","answer":"DISCIPLINE"},{"id":48,"question":"Your startup gains more customers, sales and market reach over time. What is this progress called?","answer":"GROWTH"},{"id":49,"question":"You promised a customer a working website and successfully hand it over. What have you completed?","answer":"DELIVERY"},{"id":50,"question":"After testing your idea, receiving feedback and reviewing results, you understand what to improve. What have you gained?","answer":"LEARNING"}]}]};
+
+/* ---------- crossword generator ---------- */
+function parse(txt){
+  txt=txt.trim();if(!txt)return[];
+  try{const j=JSON.parse(txt);const a=Array.isArray(j)?j:j.categories?j.categories.flatMap(c=>c.questions):(j.words||j.items||[]);return a.map(x=>({answer:x.answer||x.word,clue:x.clue||x.question||""}))}catch(e){}
+  return txt.split(/\n/).map(l=>l.split(/\s*[|:\t]\s*/)).filter(p=>p.length>1).map(p=>({answer:p[0],clue:p.slice(1).join(": ")}));
+}
+function build(ws,rnd){
+  const g=new Map(),placed=[],K=(r,c)=>r+","+c;
+  const order=[...ws].sort((a,b)=>b.a.length-a.a.length+(rnd()-.5)*4);
+  const put=(w,r,c,d)=>{for(let i=0;i<w.a.length;i++){const k=d?K(r,c+i):K(r+i,c),o=g.get(k)||{ch:w.a[i],d:new Set()};o.d.add(d);g.set(k,o)}placed.push({...w,r,c,d})};
+  const ok=(w,r,c,d)=>{const dr=d?0:1,dc=d?1:0,pr=d?1:0,pc=d?0:1;
+    if(g.has(K(r-dr,c-dc))||g.has(K(r+dr*w.a.length,c+dc*w.a.length)))return false;let x=0;
+    for(let i=0;i<w.a.length;i++){const R=r+dr*i,C=c+dc*i,o=g.get(K(R,C));
+      if(o){if(o.ch!==w.a[i]||o.d.has(d))return false;x++}else if(g.has(K(R+pr,C+pc))||g.has(K(R-pr,C-pc)))return false}
+    return x>0};
+  put(order[0],0,0,1);const un=[];
+  for(const w of order.slice(1)){let best=null,bs=1e9;
+    for(const p of placed)for(let i=0;i<w.a.length;i++)for(let j=0;j<p.a.length;j++){if(w.a[i]!==p.a[j])continue;
+      const d=p.d?0:1,r=p.d?p.r-i:p.r+j,c=p.d?p.c+j:p.c-i;if(!ok(w,r,c,d))continue;
+      let r0=1e9,r1=-1e9,c0=1e9,c1=-1e9;for(const k of g.keys()){const[a,b]=k.split(",").map(Number);r0=Math.min(r0,a);r1=Math.max(r1,a);c0=Math.min(c0,b);c1=Math.max(c1,b)}
+      r0=Math.min(r0,r);c0=Math.min(c0,c);r1=Math.max(r1,d?r:r+w.a.length-1);c1=Math.max(c1,d?c+w.a.length-1:c);
+      const H=r1-r0+1,W=c1-c0+1,s=Math.max(H,W)*10+Math.abs(H-W)+rnd()*4;if(s<bs){bs=s;best=[r,c,d]}}
+    best?put(w,...best):un.push(w)}
+  return{g,placed,un}
+}
+function generate(items,title){
+  const seen=new Set(),ws=items.map(i=>({a:String(i.answer).toUpperCase().replace(/[^A-Z]/g,''),q:i.clue})).filter(w=>w.a.length>1&&!seen.has(w.a)&&seen.add(w.a));
+  if(!ws.length)return null;let best=null,bsc=1e12;
+  const T0=Date.now();for(let t=0;t<800&&(t<5||Date.now()-T0<1800);t++){const r=build(ws,Math.random);let r0=1e9,r1=-1e9,c0=1e9,c1=-1e9;
+    for(const k of r.g.keys()){const[a,b]=k.split(",").map(Number);r0=Math.min(r0,a);r1=Math.max(r1,a);c0=Math.min(c0,b);c1=Math.max(c1,b)}
+    const H=r1-r0+1,W=c1-c0+1,sc=r.un.length*1e6+Math.max(H,W)*100+Math.abs(H-W)*5+H*W;if(sc<bsc){bsc=sc;best={...r,r0,c0,H,W}}}
+  const{g,placed,un,r0,c0,H,W}=best,grid=Array.from({length:H},()=>Array(W).fill("."));
+  for(const[k,o]of g){const[a,b]=k.split(",").map(Number);grid[a-r0][b-c0]=o.ch}
+  const starts=new Map();let n=0;
+  const ws2=placed.map(p=>({...p,r:p.r-r0,c:p.c-c0}));
+  for(let r=0;r<H;r++)for(let c=0;c<W;c++){const a=ws2.some(p=>p.d&&p.r==r&&p.c==c),d=ws2.some(p=>!p.d&&p.r==r&&p.c==c);if(a||d)starts.set(r+","+c,++n)}
+  const words=ws2.map(p=>({number:starts.get(p.r+","+p.c),direction:p.d?"across":"down",answer:p.a,clue:p.q,row:p.r,col:p.c})).sort((a,b)=>a.number-b.number||(a.direction<b.direction?-1:1));
+  for(const w of words){w.col=ws2.find(p=>p.a==w.answer).c;w.row=ws2.find(p=>p.a==w.answer).r}
+  return{title:title||"Crossword",rows:H,cols:W,grid:grid.map(r=>r.join("")),words,unplaced:un.map(w=>w.a)}
+}
+const numAt=p=>{const m={};p.words.forEach(w=>m[w.row+","+w.col]=w.number);return m};
+
+function gridHTML(p,play){
+  const N=numAt(p);let h=`<div class="scroll"><div class="g" style="grid-template-columns:repeat(${p.cols},32px)">`;
+  for(let r=0;r<p.rows;r++)for(let c=0;c<p.cols;c++){
+    const ch=p.grid[r][c];
+    if(ch==".")h+=`<div class="c"></div>`;
+    else h+=`<div class="c f" id="k${r}_${c}">${N[r+","+c]?`<b>${N[r+","+c]}</b>`:""}${play?`<input maxlength="1" data-r="${r}" data-c="${c}" autocomplete="off">`:`<span>${ch}</span>`}</div>`;
+  }
+  return h+`</div></div>`;
+}
+
+function cluesHTML(p,isEnded,code){
+  return `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin:16px 0 8px;flex-wrap:wrap;gap:8px">
+      <h2 style="margin:0">Clues &amp; Questions</h2>
+      ${code?`<button type="button" class="s" id="popQuestionsBtn" style="padding:7px 14px;font-size:13px;display:inline-flex;align-items:center;gap:6px"><span>⧉ Open Questions in New Window (Split Screen)</span></button>`:''}
+    </div>
+    ${["across","down"].map(d=>`
+      <div>
+        <h2 style="color:var(--ac);margin-top:10px">${d.toUpperCase()}</h2>
+        <div class="cl">
+          ${p.words.filter(w=>w.direction==d).map(w=>`
+            <p id="clue_${w.number}_${w.direction}">
+              <b>${w.number}.</b> ${esc(w.clue)} <span class="mu">(${w.answer.length})</span>
+              ${isEnded && w.answer && !w.answer.includes('_') ? ` — <b class="ans-tag">${esc(w.answer)}</b>` : ''}
+            </p>
+          `).join("")}
+        </div>
+      </div>
+    `).join("")}
+  `;
+}
+
+function wirePopQuestions(code){
+  const btn=$("#popQuestionsBtn");
+  if(btn){
+    btn.onclick=()=>{
+      const u="/questions?code="+encodeURIComponent(code);
+      window.open(u,"cw_questions_"+code,"width=560,height=850,scrollbars=yes,resizable=yes");
+    };
+  }
+}
+
+/* ---------- ROUTING ---------- */
+const pth=location.pathname.replace(/\/$/,"");
+const isAdm=pth=="/admin"||location.hash=="#admin";
+const isQuestions=pth=="/questions"||location.search.includes("questions")||location.hash.startsWith("#questions");
+
+if(isQuestions){
+  questionsView();
+}else if(isAdm){
+  $("#na").className="on";$("#nh").className="";
+  admin();
+}else{
+  $("#na").className="";$("#nh").className="on";
+  home();
+}
+
+/* ---------- SPLIT-SCREEN QUESTIONS VIEW ---------- */
+async function questionsView(){
+  const nav=$("#topNav");if(nav)nav.style.display="none";
+  document.body.style.padding="8px";
+  const params=new URLSearchParams(location.search);
+  const code=(params.get("code")||params.get("questions")||location.hash.replace(/^#questions=?/,"")||"").toUpperCase().trim();
+
+  if(!code){
+    $("#app").innerHTML=`<div class="card warn"><h2>No Room Code Provided</h2><p>Please provide a room code like <code>/questions?code=ABCDE</code></p></div>`;
+    return;
+  }
+
+  $("#app").innerHTML=`
+    <div style="position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:10;border-bottom:1.5px solid var(--bd);margin-bottom:12px">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+        <div>
+          <h1 id="qTitle" style="font-size:1.25em;margin:0">Crossword Questions</h1>
+          <div class="mu" style="font-size:12px">Room: <b id="qCode">${esc(code)}</b> &bull; <span class="pill" id="qStatus">Connecting...</span></div>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px">
+          <span class="big" id="qTimer" style="font-size:1.4em">--:--</span>
+        </div>
+      </div>
+      <div style="margin-top:8px">
+        <input id="qSearch" placeholder="🔍 Filter clues by keyword or number..." style="width:100%;padding:6px 10px;font-size:13px">
+      </div>
+    </div>
+    <div id="qBody"><p class="mu">Loading questions...</p></div>
+  `;
+
+  let puz=null,qEnded=false,off=0;
+
+  async function syncQuestions(){
+    try{
+      const r=await api("GET","/api/rooms/"+code);
+      off=(r.serverNow||Date.now())-Date.now();
+      if(r.title)$("#qTitle").textContent=r.title;
+      $("#qStatus").textContent=r.status.toUpperCase();
+
+      if(r.status==="live"){
+        $("#qStatus").style.color="var(--ok)";
+        const left=r.startedAt+r.minutes*60000-(Date.now()+off);
+        if(left<=0){
+          $("#qTimer").textContent="Time's up";
+          qEnded=true;
+        }else{
+          $("#qTimer").textContent=Math.floor(left/60000)+":"+String(Math.floor(left/1000)%60).padStart(2,"0");
+        }
+      }else if(r.status==="ended"){
+        $("#qStatus").style.color="var(--bad)";
+        $("#qTimer").textContent="Ended";
+        qEnded=true;
+      }else{
+        $("#qTimer").textContent=r.minutes+" min";
+      }
+
+      if(r.puzzle){
+        const wasRevealed=puz&&puz.isRevealed;
+        puz=r.puzzle;
+        if(!wasRevealed&&r.puzzle.isRevealed){
+          renderCluesList();
+        }else if(!$("#qBody .card")){
+          renderCluesList();
+        }
+      }
+    }catch(e){
+      $("#qBody").innerHTML=`<div class="card warn">Failed to load questions for room <b>${esc(code)}</b>. ${esc(e.message)}</div>`;
+    }
+  }
+
+  function renderCluesList(){
+    if(!puz)return;
+    const filter=($("#qSearch")?$("#qSearch").value.toLowerCase().trim():"");
+    const isEnded=puz.isRevealed||qEnded;
+
+    const acrossWords=puz.words.filter(w=>w.direction==="across"&&(!filter||w.clue.toLowerCase().includes(filter)||(w.answer&&w.answer.toLowerCase().includes(filter))||String(w.number)===filter));
+    const downWords=puz.words.filter(w=>w.direction==="down"&&(!filter||w.clue.toLowerCase().includes(filter)||(w.answer&&w.answer.toLowerCase().includes(filter))||String(w.number)===filter));
+
+    $("#qBody").innerHTML=`
+      ${isEnded?`
+        <div class="card" style="background:color-mix(in srgb,var(--ok) 12%,var(--card));border:1.5px solid var(--ok);margin-bottom:12px;padding:10px 14px">
+          <b style="color:var(--ok)">🎉 Time's up! Game ended.</b>
+          <div class="mu" style="font-size:12px">All correct answers are now revealed beside each clue below.</div>
+        </div>
+      `:''}
+      <div class="card">
+        <h2 style="color:var(--ac);border-bottom:1.5px solid var(--bd);padding-bottom:4px;margin-bottom:10px">ACROSS (${acrossWords.length})</h2>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          ${acrossWords.length?acrossWords.map(w=>`
+            <div style="padding:8px 10px;border-radius:8px;background:var(--card);border:1px solid var(--bd)">
+              <b style="font-size:15px;color:var(--ac)">${w.number}.</b>
+              <span style="font-size:14px;line-height:1.4">${esc(w.clue)}</span>
+              <span class="mu" style="font-size:12px;font-weight:700">(${w.answer.length} letters)</span>
+              ${isEnded&&w.answer&&!w.answer.includes('_')?`<div style="margin-top:4px"><span class="pill" style="background:color-mix(in srgb,var(--ok) 15%,var(--card));color:var(--ok);font-weight:800">Answer: ${esc(w.answer)}</span></div>`:''}
+            </div>
+          `).join(""):`<p class="mu">No clues match filter</p>`}
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 style="color:var(--ac);border-bottom:1.5px solid var(--bd);padding-bottom:4px;margin-bottom:10px">DOWN (${downWords.length})</h2>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          ${downWords.length?downWords.map(w=>`
+            <div style="padding:8px 10px;border-radius:8px;background:var(--card);border:1px solid var(--bd)">
+              <b style="font-size:15px;color:var(--ac)">${w.number}.</b>
+              <span style="font-size:14px;line-height:1.4">${esc(w.clue)}</span>
+              <span class="mu" style="font-size:12px;font-weight:700">(${w.answer.length} letters)</span>
+              ${isEnded&&w.answer&&!w.answer.includes('_')?`<div style="margin-top:4px"><span class="pill" style="background:color-mix(in srgb,var(--ok) 15%,var(--card));color:var(--ok);font-weight:800">Answer: ${esc(w.answer)}</span></div>`:''}
+            </div>
+          `).join(""):`<p class="mu">No clues match filter</p>`}
+        </div>
+      </div>
+    `;
+  }
+
+  await syncQuestions();
+  pollTimer=setInterval(syncQuestions,2000);
+  $("#qSearch").oninput=renderCluesList;
+}
+
+/* ---------- ADMIN ---------- */
+async function admin(){
+  const login=async()=>{try{await api("GET","/api/admin/rooms",null,true);return true}catch(e){return false}};
+  if(!pw||!(await login())){$("#app").innerHTML=`<div class="card"><h2>Admin login</h2><div class="row"><input id="pw" type="password" placeholder="Admin password"><button id="go">Log in</button></div><div id="m" class="warn"></div></div>`;
+    $("#go").onclick=async()=>{pw=$("#pw").value;if(await login()){sessionStorage.setItem("pw",pw);admin()}else $("#m").textContent="Wrong password."};return}
+  $("#app").innerHTML=`<h1>Admin</h1>
+  <div class="card"><h2>Built-in set: ${esc(BUILTIN.title)}</h2><div class="row"><select id="bs"><option value="all">All 50 words (one big grid)</option>${BUILTIN.categories.map((c,i)=>`<option value="${i}">${esc(c.name)} (${c.questions.length} words)</option>`).join("")}</select><button id="bl">Load &amp; generate</button></div></div>
+  <div class="card"><h2>Import a set</h2><p class="mu">Paste JSON <code>[{"answer":"STARTUP","clue":"..."}]</code>, the categories format, or lines like <code>STARTUP: A young business</code>, or load a file.</p>
+  <textarea id="src"></textarea><div class="row"><input type="file" id="file" accept=".json,.txt,.csv"><input id="ttl" placeholder="Set title" value="My crossword"><button id="gen">Generate crossword</button></div></div>
+  <div id="out"></div><div class="card"><h2>Rooms</h2><div id="rooms" class="mu">None yet.</div></div>`;
+  $("#bl").onclick=()=>{const v=$("#bs").value,qs=v=="all"?BUILTIN.categories.flatMap(c=>c.questions):BUILTIN.categories[v].questions;$("#src").value=JSON.stringify(qs.map(q=>({answer:q.answer,clue:q.question})),null,1);$("#ttl").value=v=="all"?"Startup Playbook: All 50":"Startup Playbook: "+BUILTIN.categories[v].name;$("#gen").click()};
+  $("#file").onchange=async e=>{const f=e.target.files[0];if(f)$("#src").value=await f.text()};
+  $("#gen").onclick=()=>{$("#gen").textContent="Generating...";setTimeout(()=>{show(generate(parse($("#src").value),$("#ttl").value));$("#gen").textContent="Generate crossword"},30)};
+  function show(p){if(!p){$("#out").innerHTML=`<div class="card warn">No valid words found.</div>`;return}
+    const J=JSON.stringify(p,null,2);
+    $("#out").innerHTML=`<div class="card"><h2>Generated: ${esc(p.title)} <span class="pill">${p.rows}x${p.cols}, ${p.words.length} words</span></h2>
+    ${p.unplaced.length?`<p class="warn">Could not intersect: ${esc(p.unplaced.join(", "))}. Add related words or regenerate.</p>`:""}
+    ${gridHTML(p,false)}${cluesHTML(p,true)}<h2>JSON</h2><pre>${esc(J)}</pre>
+    <div class="row"><button class="s" id="cp">Copy JSON</button><a id="dl" download="crossword.json" href="${URL.createObjectURL(new Blob([J],{type:"application/json"}))}"><button class="s">Download JSON</button></a><button class="s" id="rg">Regenerate layout</button></div>
+    <div class="row"><label>Total time (minutes) <input id="min" type="number" min="1" value="10" style="width:80px"></label><button id="mk">Create room</button></div></div>`;
+    $("#cp").onclick=()=>navigator.clipboard&&navigator.clipboard.writeText(J);$("#rg").onclick=()=>$("#gen").click();
+    $("#mk").onclick=async()=>{try{const r=await api("POST","/api/admin/rooms",{puzzle:p,minutes:+$("#min").value||10},true);$("#mk").textContent="Room "+r.code+" created";load()}catch(e){alert(e.message)}}}
+  async function load(){try{const rs=await api("GET","/api/admin/rooms",null,true);if(!rs.length)return;
+    $("#rooms").innerHTML=rs.map(r=>`<div class="card"><div class="row"><span class="big">${r.code}</span><b>${esc(r.title)}</b><span class="pill">${r.status}</span><span class="pill">${r.minutes} min</span><span class="pill">${r.players.length} joined</span>
+      ${r.status=="lobby"?`<button data-a="start" data-c="${r.code}">Start game</button>`:""}${r.status=="live"?`<button data-a="end" data-c="${r.code}">End now</button>`:""}<button class="s" data-a="delete" data-c="${r.code}">Delete</button></div>
+      ${r.players.length?`<table><tr><th>Player</th><th>Score</th></tr>${r.players.map(p=>`<tr><td>${esc(p.name)}</td><td>${p.score}</td></tr>`).join("")}</table>`:""}</div>`).join("");
+    $("#rooms").querySelectorAll("button").forEach(b=>b.onclick=async()=>{await api("POST",`/api/admin/rooms/${b.dataset.c}/${b.dataset.a}`,{},true);load()})}catch(e){}}
+  load();tick=setInterval(load,2000)}
+
+/* ---------- HOME / PLAYER ---------- */
+function home(){
+  $("#app").innerHTML=`<h1>Join a crossword room</h1><div class="card"><div class="row"><input id="nm" placeholder="Your name" value="${esc(ls.get("cw_name")||"")}"><input id="cd" placeholder="Room code" maxlength="5" style="text-transform:uppercase;width:130px"><button id="jn">Join</button></div><div id="msg" class="warn"></div></div>`;
+  const go=async()=>{const code=$("#cd").value.trim().toUpperCase(),name=$("#nm").value.trim()||"Player";if(!code)return;
+    try{await api("GET","/api/rooms/"+code);ls.set("cw_name",name);let pid=ls.get("pid_"+code);
+      if(!pid){pid=(await api("POST",`/api/rooms/${code}/join`,{name})).pid;ls.set("pid_"+code,pid)}play(code,name,pid)}catch(e){$("#msg").textContent=e.message}};
+  $("#jn").onclick=go;$("#cd").onkeydown=e=>{if(e.key=="Enter")go()}}
+
+function play(code,name,pid){
+  $("#app").innerHTML=`<div class="card"><div class="row"><b id="rt"></b><span class="pill">You: ${esc(name)}</span><span class="big" id="tm"></span></div><div id="endNotice" style="display:none"></div><div id="body"><p class="mu">Connecting...</p></div></div><div class="card"><h2>Leaderboard</h2><div id="lb"></div></div>`;
+  let st=null,puz=null,started=false,over=false,off=0,t;
+  const lock=()=>document.querySelectorAll("#body input").forEach(i=>i.disabled=true);
+
+  const revealGridAnswers=()=>{
+    if(!puz||!puz.solutionGrid)return;
+    for(let r=0;r<puz.rows;r++){
+      for(let c=0;c<puz.cols;c++){
+        const ch=puz.solutionGrid[r][c];
+        if(ch&&ch!="."){
+          const cell=document.getElementById(`k${r}_${c}`);
+          if(cell){
+            const inp=cell.querySelector("input");
+            if(inp){
+              inp.disabled=true;
+              if(!cell.classList.contains("ok")){
+                inp.value=ch;
+                cell.classList.add("rev");
+              }
+            }
+          }
+        }
+      }
+    }
+  };
+
+  const finish=async()=>{
+    if(over)return;
+    over=true;
+    $("#tm").textContent="Time's up";
+    lock();
+    await send();
+
+    // Fetch revealed puzzle solution from server
+    try{
+      const r=await api("GET","/api/rooms/"+code);
+      if(r&&r.puzzle){
+        puz=r.puzzle;
+        $("#endNotice").style.display="block";
+        $("#endNotice").innerHTML=`
+          <div style="background:color-mix(in srgb,var(--ok) 12%,var(--card));border:1.5px solid var(--ok);border-radius:8px;padding:12px 14px;margin-bottom:12px">
+            <b style="color:var(--ok);font-size:15px">🎉 Time's Up! Answers Revealed</b>
+            <div class="mu" style="font-size:13px;margin-top:2px">Unsolved cells have been filled in, and correct answers are displayed beside each clue below.</div>
+          </div>
+        `;
+        revealGridAnswers();
+        const cluesContainer=document.querySelector("#cluesWrapper");
+        if(cluesContainer)cluesContainer.innerHTML=cluesHTML(puz,true,code);
+        wirePopQuestions(code);
+      }
+    }catch(e){}
+  };
+
+  async function send(){
+    const e={};
+    document.querySelectorAll("#body input").forEach(i=>{if(i.value)e[i.dataset.r+","+i.dataset.c]=i.value});
+    try{
+      const r=await api("POST",`/api/rooms/${code}/answer`,{pid,entries:e});
+      document.querySelectorAll(".c.f").forEach(c=>c.classList.remove("ok"));
+      (r.ok||[]).forEach(k=>{
+        const [a,b]=k.split(",");
+        const el=document.getElementById(`k${a}_${b}`);
+        el&&el.classList.add("ok");
+      });
+      if(r.ended&&!over)finish();
+    }catch(x){}
+  }
+
+  async function onState(s){
+    st=s;off=(s.serverNow||Date.now())-Date.now();
+    $("#rt").textContent=s.title+" - "+code;
+    $("#lb").innerHTML=`<table>${s.players.map((p,i)=>`<tr><td>${i+1}</td><td>${esc(p.name)}</td><td><b>${p.score}</b></td></tr>`).join("")}</table>`;
+    if(s.status=="lobby")$("#body").innerHTML=`<p class="mu">Waiting for the admin to start the game... (${s.minutes} minutes)</p>`;
+    if(s.status=="deleted"){$("#body").textContent="This room was closed.";return}
+    if((s.status=="live"||s.status=="ended")&&!started){
+      started=true;
+      const r=await api("GET","/api/rooms/"+code);
+      puz=r.puzzle;
+      $("#body").innerHTML=gridHTML(puz,true)+`<div id="cluesWrapper">${cluesHTML(puz,s.status=="ended",code)}</div>`;
+      wire();
+      wirePopQuestions(code);
+      if(s.status=="ended")finish();
+    }
+    if(s.status=="ended"&&!over)finish();
+  }
+
+  function wire(){
+    document.querySelectorAll("#body input").forEach(inp=>{
+      inp.oninput=()=>{
+        inp.value=inp.value.toUpperCase().replace(/[^A-Z]/g,"");
+        const r=+inp.dataset.r,c=+inp.dataset.c;
+        if(inp.value){
+          const n=document.querySelector(`input[data-r="${r}"][data-c="${c+1}"]`)||document.querySelector(`input[data-r="${r+1}"][data-c="${c}"]`);
+          n&&n.focus();
+        }
+        clearTimeout(t);
+        t=setTimeout(send,350);
+      };
+      inp.onkeydown=e=>{
+        if(e.key=="Backspace"&&!inp.value){
+          const r=+inp.dataset.r,c=+inp.dataset.c;
+          const n=document.querySelector(`input[data-r="${r}"][data-c="${c-1}"]`)||document.querySelector(`input[data-r="${r-1}"][data-c="${c}"]`);
+          n&&n.focus();
+        }
+      };
+    });
+  }
+
+  function connect(){
+    try{
+      es=new EventSource(`/api/rooms/${code}/events`);
+      es.onmessage=e=>{try{onState(JSON.parse(e.data));}catch(err){}};
+    }catch(err){}
+  }
+  connect();
+
+  // Active sync polling as fallback for Serverless / Vercel
+  pollTimer=setInterval(async()=>{
+    try{
+      const s=await api("GET","/api/rooms/"+code);
+      onState(s);
+    }catch(err){}
+  },2000);
+
+  tick=setInterval(()=>{
+    if(!st||st.status!="live")return;
+    const left=st.startedAt+st.minutes*60000-(Date.now()+off);
+    if(left<=0){finish();return}
+    $("#tm").textContent=Math.floor(left/60000)+":"+String(Math.floor(left/1000)%60).padStart(2,"0");
+  },300);
+
+  window.addEventListener("beforeunload",()=>{
+    clearInterval(tick);
+    clearInterval(pollTimer);
+    if(es)es.close();
+  });
+}
+</script></body></html>
