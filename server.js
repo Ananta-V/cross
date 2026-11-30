@@ -140,8 +140,31 @@ const body = req => {
 
 const handler = async (req, res) => {
   const u = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
-  const p = u.pathname;
+  let p = u.pathname;
   const m = req.method;
+
+  // Resolve Vercel serverless / rewritten path
+  if (p === '/api/index.js' || p === '/api' || p.startsWith('/api/[...path]')) {
+    if (u.searchParams.has('path')) {
+      const sp = u.searchParams.get('path');
+      p = '/api/' + (sp.startsWith('/') ? sp.slice(1) : sp);
+    } else if (u.searchParams.has('_rawPath')) {
+      p = u.searchParams.get('_rawPath');
+    } else if (req.query && req.query.path) {
+      const qp = Array.isArray(req.query.path) ? req.query.path.join('/') : req.query.path;
+      p = '/api/' + (qp.startsWith('/') ? qp.slice(1) : qp);
+    } else if (req.headers['x-forwarded-url']) {
+      try {
+        p = new URL(req.headers['x-forwarded-url'], 'http://localhost').pathname;
+      } catch (e) {}
+    } else if (req.headers['x-now-route-matches']) {
+      try {
+        const matches = new URLSearchParams(req.headers['x-now-route-matches']);
+        const match = matches.get('1') || matches.get('path');
+        if (match) p = '/api/' + (match.startsWith('/') ? match.slice(1) : match);
+      } catch (e) {}
+    }
+  }
 
   if (m === 'OPTIONS') {
     res.writeHead(200, {
@@ -150,6 +173,11 @@ const handler = async (req, res) => {
       'access-control-allow-headers': '*'
     });
     return res.end();
+  }
+
+  // API root / health check
+  if ((p === '/api' || p === '/api/') && m === 'GET') {
+    return json(res, 200, { ok: true, name: 'Crossword Rooms API', time: Date.now() });
   }
 
   try {

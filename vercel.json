@@ -2,7 +2,7 @@
   "version": 2,
   "rewrites": [
     { "source": "/api", "destination": "/api/index.js" },
-    { "source": "/api/(.*)", "destination": "/api/index.js" },
+    { "source": "/api/(.*)", "destination": "/api/[...path].js?path=$1" },
     { "source": "/admin", "destination": "/index.html" },
     { "source": "/questions", "destination": "/index.html" },
     { "source": "/(.*)", "destination": "/$1" }

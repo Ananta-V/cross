@@ -309,7 +309,14 @@ async function admin(){
       }else{
         $("#go").disabled=false;
         $("#go").textContent="Log in";
-        const msg=lastLoginErr?(lastLoginErr.message||"Wrong password."):"Wrong password.";
+        let msg = "Wrong password.";
+        if (lastLoginErr) {
+          if (lastLoginErr.status === 404) {
+            msg = "API endpoint not found (404).";
+          } else {
+            msg = lastLoginErr.message || "Wrong password.";
+          }
+        }
         const hint=lastLoginErr&&lastLoginErr.hint?`<div style="margin-top:6px;font-size:12px;color:var(--tx);opacity:0.85">${esc(lastLoginErr.hint)}</div>`:"";
         $("#m").innerHTML=`<b>${esc(msg)}</b>${hint}`;
       }
