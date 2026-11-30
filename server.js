@@ -50,8 +50,8 @@ const state = r => ({
   players: Object.values(r.players || {}).map(p => ({ name: p.name, score: p.score })).sort((a, b) => b.score - a.score)
 });
 
-const push = code => {
-  const r = db.getRoom(code);
+const push = async code => {
+  const r = await db.getRoom(code);
   if (!r) return;
   const s = JSON.stringify(state(r));
   for (const res of clients[code] || []) {
@@ -103,15 +103,17 @@ function score(r, entries) {
 }
 
 // Background timer ticker (for persistent server)
-const roomTimer = setInterval(() => {
-  const rooms = db.getAllRooms();
-  for (const r of Object.values(rooms)) {
-    if (r.status === 'live' && Date.now() >= r.startedAt + r.minutes * 60000) {
-      r.status = 'ended';
-      db.saveRoom(r);
-      push(r.code);
+const roomTimer = setInterval(async () => {
+  try {
+    const rooms = await db.getAllRooms();
+    for (const r of Object.values(rooms)) {
+      if (r.status === 'live' && Date.now() >= r.startedAt + r.minutes * 60000) {
+        r.status = 'ended';
+        await db.saveRoom(r);
+        push(r.code);
+      }
     }
-  }
+  } catch (e) {}
 }, 1000);
 if (roomTimer && roomTimer.unref) roomTimer.unref();
 
@@ -201,7 +203,7 @@ const handler = async (req, res) => {
       }
 
       if (p === '/api/admin/rooms' && m === 'GET') {
-        const rooms = db.getAllRooms();
+        const rooms = await db.getAllRooms();
         const list = Object.values(rooms)
           .sort((a, b) => b.created - a.created)
           .map(r => state(r));
@@ -216,7 +218,7 @@ const handler = async (req, res) => {
         let code;
         do {
           code = crypto.randomBytes(4).toString('hex').slice(0, 5).toUpperCase();
-        } while (db.getRoom(code));
+        } while (await db.getRoom(code));
 
         const newRoom = {
           code,
@@ -228,7 +230,7 @@ const handler = async (req, res) => {
           created: Date.now(),
           players: {}
         };
-        db.saveRoom(newRoom);
+        await db.saveRoom(newRoom);
         return json(res, 200, { code });
       }
 
@@ -236,22 +238,22 @@ const handler = async (req, res) => {
       if (mm && m === 'POST') {
         const code = mm[1].toUpperCase();
         const action = mm[2];
-        const r = db.getRoom(code);
+        const r = await db.getRoom(code);
         if (!r) return json(res, 404, { error: 'No room found' });
 
         if (action === 'start' && r.status === 'lobby') {
           r.status = 'live';
           r.startedAt = Date.now();
-          db.saveRoom(r);
+          await db.saveRoom(r);
           push(r.code);
         } else if (action === 'end') {
           r.status = 'ended';
-          db.saveRoom(r);
+          await db.saveRoom(r);
           push(r.code);
         } else if (action === 'delete') {
           r.status = 'deleted';
           push(r.code);
-          db.deleteRoom(r.code);
+          await db.deleteRoom(r.code);
         }
         return json(res, 200, { ok: 1 });
       }
@@ -265,7 +267,7 @@ const handler = async (req, res) => {
 
     const code = mm[1].toUpperCase();
     const sub = mm[2];
-    const r = db.getRoom(code);
+    const r = await db.getRoom(code);
     if (!r) return json(res, 404, { error: 'Room not found' });
 
     // Room info / state
@@ -306,7 +308,7 @@ const handler = async (req, res) => {
         score: 0,
         entries: {}
       };
-      db.saveRoom(r);
+      await db.saveRoom(r);
       push(r.code);
       return json(res, 200, { pid });
     }
@@ -328,7 +330,7 @@ const handler = async (req, res) => {
       const s = score(r, b.entries || {});
       pl.score = s.score;
       pl.entries = b.entries || {};
-      db.saveRoom(r);
+      await db.saveRoom(r);
       push(r.code);
       return json(res, 200, s);
     }

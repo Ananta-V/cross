@@ -1,15 +1,19 @@
-// SQLite database storage for Crossword Rooms
+// Database storage for Crossword Rooms: SQLite + Supabase hybrid support
 const path = require('path');
 const fs = require('fs');
 
 const isVercel = Boolean(process.env.VERCEL || process.env.NOW_REGION);
 const DB_FILE = process.env.SQLITE_DB || (isVercel ? path.join('/tmp', 'crossword.db') : path.join(__dirname, 'crossword.db'));
 
+const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
+const SUPABASE_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY || process.env.SUPABASE_ANON_KEY || '';
+const hasSupabase = Boolean(SUPABASE_URL && SUPABASE_KEY);
+
 try {
   fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
 } catch (e) {}
 
-let dbEngine = null;
+let sqliteEngine = null;
 
 try {
   const { DatabaseSync } = require('node:sqlite');
@@ -31,29 +35,26 @@ try {
   const parseRow = row => {
     if (!row) return null;
     let puzzle = {}, players = {};
-    try { puzzle = JSON.parse(row.puzzle || '{}'); } catch {}
-    try { players = JSON.parse(row.players || '{}'); } catch {}
+    try { puzzle = typeof row.puzzle === 'string' ? JSON.parse(row.puzzle || '{}') : (row.puzzle || {}); } catch {}
+    try { players = typeof row.players === 'string' ? JSON.parse(row.players || '{}') : (row.players || {}); } catch {}
     const r = {
       code: row.code,
       title: row.title,
       puzzle,
       minutes: Number(row.minutes) || 10,
       status: row.status,
-      startedAt: Number(row.started_at) || 0,
-      created: Number(row.created_at) || Date.now(),
+      startedAt: Number(row.started_at || row.startedAt) || 0,
+      created: Number(row.created_at || row.created) || Date.now(),
       players
     };
-    // Auto-expire live games if duration passed
     if (r.status === 'live' && Date.now() >= r.startedAt + r.minutes * 60000) {
       r.status = 'ended';
-      dbEngine.saveRoom(r);
+      sqliteEngine.saveRoom(r);
     }
     return r;
   };
 
-  dbEngine = {
-    type: 'sqlite',
-    path: DB_FILE,
+  sqliteEngine = {
     getRoom: code => {
       if (!code) return null;
       const stmt = sqlite.prepare('SELECT * FROM rooms WHERE code = ?');
@@ -108,35 +109,148 @@ try {
     if (rowCount === 0 && fs.existsSync(legacyFile)) {
       const legacyData = JSON.parse(fs.readFileSync(legacyFile, 'utf8'));
       for (const r of Object.values(legacyData)) {
-        dbEngine.saveRoom(r);
+        sqliteEngine.saveRoom(r);
       }
-      console.log('Migrated legacy data.json into SQLite (' + DB_FILE + ')');
     }
   } catch (err) {}
-
 } catch (err) {
-  console.warn('SQLite init warning:', err.message, 'Falling back to file storage.');
+  console.warn('SQLite init warning:', err.message);
 }
 
-// Fallback if sqlite is unavailable
-if (!dbEngine) {
-  let memoryRooms = {};
-  const fallbackFile = path.join(__dirname, 'data.json');
-  try { memoryRooms = JSON.parse(fs.readFileSync(fallbackFile, 'utf8')); } catch {}
-  dbEngine = {
-    type: 'fallback',
-    getRoom: code => memoryRooms[String(code).toUpperCase()] || null,
-    getAllRooms: () => ({ ...memoryRooms }),
-    saveRoom: r => {
-      if (!r || !r.code) return;
-      memoryRooms[String(r.code).toUpperCase()] = r;
-      try { fs.writeFileSync(fallbackFile, JSON.stringify(memoryRooms)); } catch {}
-    },
-    deleteRoom: code => {
-      delete memoryRooms[String(code).toUpperCase()];
-      try { fs.writeFileSync(fallbackFile, JSON.stringify(memoryRooms)); } catch {}
-    }
+// In-memory fallback
+let memRooms = {};
+if (!sqliteEngine) {
+  sqliteEngine = {
+    getRoom: code => memRooms[String(code).toUpperCase()] || null,
+    getAllRooms: () => ({ ...memRooms }),
+    saveRoom: r => { if (r && r.code) memRooms[String(r.code).toUpperCase()] = r; },
+    deleteRoom: code => { delete memRooms[String(code).toUpperCase()]; }
   };
 }
 
-module.exports = dbEngine;
+// Supabase REST helper
+const sbHeaders = () => ({
+  'apikey': SUPABASE_KEY,
+  'Authorization': `Bearer ${SUPABASE_KEY}`,
+  'Content-Type': 'application/json'
+});
+
+const db = {
+  type: hasSupabase ? 'supabase+sqlite' : 'sqlite',
+
+  getRoom: async code => {
+    if (!code) return null;
+    const cleanCode = String(code).toUpperCase();
+
+    if (hasSupabase) {
+      try {
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/crossword_rooms?code=eq.${encodeURIComponent(cleanCode)}&select=*`, {
+          headers: sbHeaders()
+        });
+        if (res.ok) {
+          const rows = await res.json();
+          if (rows && rows.length > 0) {
+            const row = rows[0];
+            const r = {
+              code: row.code,
+              title: row.title,
+              puzzle: typeof row.puzzle === 'string' ? JSON.parse(row.puzzle) : row.puzzle,
+              minutes: Number(row.minutes) || 10,
+              status: row.status,
+              startedAt: Number(row.started_at) || 0,
+              created: Number(row.created_at) || Date.now(),
+              players: typeof row.players === 'string' ? JSON.parse(row.players) : (row.players || {})
+            };
+            sqliteEngine.saveRoom(r);
+            return r;
+          }
+        }
+      } catch (e) {
+        console.warn('Supabase getRoom error, falling back to local:', e.message);
+      }
+    }
+
+    return sqliteEngine.getRoom(cleanCode);
+  },
+
+  getAllRooms: async () => {
+    if (hasSupabase) {
+      try {
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/crossword_rooms?select=*&order=created_at.desc`, {
+          headers: sbHeaders()
+        });
+        if (res.ok) {
+          const rows = await res.json();
+          const map = {};
+          for (const row of rows) {
+            const r = {
+              code: row.code,
+              title: row.title,
+              puzzle: typeof row.puzzle === 'string' ? JSON.parse(row.puzzle) : row.puzzle,
+              minutes: Number(row.minutes) || 10,
+              status: row.status,
+              startedAt: Number(row.started_at) || 0,
+              created: Number(row.created_at) || Date.now(),
+              players: typeof row.players === 'string' ? JSON.parse(row.players) : (row.players || {})
+            };
+            map[r.code] = r;
+            sqliteEngine.saveRoom(r);
+          }
+          return map;
+        }
+      } catch (e) {
+        console.warn('Supabase getAllRooms error, falling back to local:', e.message);
+      }
+    }
+
+    return sqliteEngine.getAllRooms();
+  },
+
+  saveRoom: async r => {
+    if (!r || !r.code) return;
+    sqliteEngine.saveRoom(r);
+
+    if (hasSupabase) {
+      try {
+        await fetch(`${SUPABASE_URL}/rest/v1/crossword_rooms`, {
+          method: 'POST',
+          headers: {
+            ...sbHeaders(),
+            'Prefer': 'resolution=merge-duplicates'
+          },
+          body: JSON.stringify({
+            code: String(r.code).toUpperCase(),
+            title: String(r.title || 'Crossword').slice(0, 80),
+            puzzle: r.puzzle || {},
+            minutes: Number(r.minutes) || 10,
+            status: r.status || 'lobby',
+            started_at: Number(r.startedAt) || 0,
+            created_at: Number(r.created) || Date.now(),
+            players: r.players || {}
+          })
+        });
+      } catch (e) {
+        console.warn('Supabase saveRoom error:', e.message);
+      }
+    }
+  },
+
+  deleteRoom: async code => {
+    if (!code) return;
+    const cleanCode = String(code).toUpperCase();
+    sqliteEngine.deleteRoom(cleanCode);
+
+    if (hasSupabase) {
+      try {
+        await fetch(`${SUPABASE_URL}/rest/v1/crossword_rooms?code=eq.${encodeURIComponent(cleanCode)}`, {
+          method: 'DELETE',
+          headers: sbHeaders()
+        });
+      } catch (e) {
+        console.warn('Supabase deleteRoom error:', e.message);
+      }
+    }
+  }
+};
+
+module.exports = db;

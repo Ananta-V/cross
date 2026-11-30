@@ -14,7 +14,11 @@ button{background:var(--ac);color:#0f1b2d;border:0;font-weight:700;cursor:pointe
 .scroll{overflow-x:auto}.g{display:grid;gap:0;width:max-content;margin:8px 0}
 .c{width:32px;height:32px;position:relative}.c.f{background:var(--card);border:1px solid var(--tx)}.c b{position:absolute;top:0;left:2px;font-size:9px;color:var(--mu);z-index:1}
 .c span,.c input{width:100%;height:100%;border:0;background:transparent;text-align:center;font-weight:700;font-size:17px;padding:0;text-transform:uppercase;display:block;line-height:30px}
-.c.ok{background:rgba(31,138,76,.25) !important}.c.rev{background:rgba(224,165,38,.28) !important}pre{white-space:pre-wrap;word-break:break-all;max-height:260px;overflow:auto;font-size:12px;background:var(--bg);padding:8px;border-radius:8px}
+.c.ok{background:rgba(31,138,76,.25) !important;border-color:var(--ok) !important}.c.rev{background:rgba(140,150,165,.22) !important;border-color:var(--mu) !important}.c.wrong{background:rgba(192,57,43,.18) !important;border-color:var(--bad) !important}
+.c.rev input,.c.rev span{color:var(--mu) !important}
+.c .w-typed{position:absolute;top:1px;right:2px;font-size:9.5px;color:var(--bad);font-weight:800;z-index:2;line-height:1}
+.c .w-typed s{text-decoration:line-through;opacity:.9}
+pre{white-space:pre-wrap;word-break:break-all;max-height:260px;overflow:auto;font-size:12px;background:var(--bg);padding:8px;border-radius:8px}
 .cl{columns:2 260px}.cl p{margin:4px 0;line-height:1.4}.warn{color:var(--bad)}.pill{border:1px solid var(--bd);border-radius:99px;padding:2px 10px;font-size:12px}
 table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:4px 6px;border-bottom:1px solid var(--bd)}
 .ans-tag{color:var(--ok);font-weight:800;letter-spacing:.05em}
@@ -97,7 +101,31 @@ function gridHTML(p,play){
   return h+`</div></div>`;
 }
 
-function cluesHTML(p,isEnded,code){
+function formatWordReview(w, isEnded, entries){
+  if(!isEnded || !w.answer || w.answer.includes('_')) return '';
+  const e = entries || {};
+  let typed = '';
+  let attemptedCount = 0;
+  for(let i=0; i<w.answer.length; i++){
+    const r = w.row + (w.direction === 'down' ? i : 0);
+    const c = w.col + (w.direction === 'across' ? i : 0);
+    const ch = (e[r + ',' + c] || '').toUpperCase();
+    if(ch) attemptedCount++;
+    typed += (ch || '·');
+  }
+
+  if(attemptedCount === 0){
+    return `<div style="margin-top:4px;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="pill" style="font-size:11px;background:rgba(140,150,165,.18);color:var(--mu);border-color:var(--bd)">Unattempted</span> <span class="pill" style="background:rgba(31,138,76,.15);color:var(--ok);font-weight:800">Answer: ${esc(w.answer)}</span></div>`;
+  }
+
+  if(typed === w.answer){
+    return `<div style="margin-top:4px;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="pill" style="background:rgba(31,138,76,.2);color:var(--ok);font-weight:800">✓ Correct: ${esc(w.answer)}</span></div>`;
+  }
+
+  return `<div style="margin-top:4px;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="pill" style="background:rgba(192,57,43,.18);color:var(--bad);font-weight:700">✗ You typed: <s>${esc(typed)}</s></span> <span class="pill" style="background:rgba(31,138,76,.15);color:var(--ok);font-weight:800">Correct: ${esc(w.answer)}</span></div>`;
+}
+
+function cluesHTML(p,isEnded,code,entries){
   return `
     <div style="display:flex;justify-content:space-between;align-items:center;margin:16px 0 8px;flex-wrap:wrap;gap:8px">
       <h2 style="margin:0">Clues &amp; Questions</h2>
@@ -108,10 +136,10 @@ function cluesHTML(p,isEnded,code){
         <h2 style="color:var(--ac);margin-top:10px">${d.toUpperCase()}</h2>
         <div class="cl">
           ${p.words.filter(w=>w.direction==d).map(w=>`
-            <p id="clue_${w.number}_${w.direction}">
+            <div id="clue_${w.number}_${w.direction}" style="margin:6px 0;line-height:1.4">
               <b>${w.number}.</b> ${esc(w.clue)} <span class="mu">(${w.answer.length})</span>
-              ${isEnded && w.answer && !w.answer.includes('_') ? ` — <b class="ans-tag">${esc(w.answer)}</b>` : ''}
-            </p>
+              ${formatWordReview(w, isEnded, entries)}
+            </div>
           `).join("")}
         </div>
       </div>
@@ -176,6 +204,21 @@ async function questionsView(){
 
   let puz=null,qEnded=false,off=0;
 
+  // Restore cached questions if previously loaded
+  try{
+    const cached=ls.get("cw_room_"+code);
+    if(cached){
+      const cr=JSON.parse(cached);
+      if(cr.title)$("#qTitle").textContent=cr.title;
+      if(cr.status)$("#qStatus").textContent=cr.status.toUpperCase();
+      if(cr.puzzle){
+        puz=cr.puzzle;
+        qEnded=cr.status==="ended"||cr.puzzle.isRevealed;
+        renderCluesList();
+      }
+    }
+  }catch(err){}
+
   async function syncQuestions(){
     try{
       const r=await api("GET","/api/rooms/"+code);
@@ -203,14 +246,24 @@ async function questionsView(){
       if(r.puzzle){
         const wasRevealed=puz&&puz.isRevealed;
         puz=r.puzzle;
+        ls.set("cw_room_"+code, JSON.stringify(r));
         if(!wasRevealed&&r.puzzle.isRevealed){
           renderCluesList();
         }else if(!$("#qBody .card")){
           renderCluesList();
         }
       }
+
+      // Stop polling once ended
+      if(r.status==="ended"&&pollTimer){
+        clearInterval(pollTimer);
+        pollTimer=null;
+      }
     }catch(e){
-      $("#qBody").innerHTML=`<div class="card warn">Failed to load questions for room <b>${esc(code)}</b>. ${esc(e.message)}</div>`;
+      // Only show error card if puzzle was never loaded at all
+      if(!puz){
+        $("#qBody").innerHTML=`<div class="card warn">Failed to load questions for room <b>${esc(code)}</b>. ${esc(e.message)}</div>`;
+      }
     }
   }
 
@@ -219,14 +272,20 @@ async function questionsView(){
     const filter=($("#qSearch")?$("#qSearch").value.toLowerCase().trim():"");
     const isEnded=puz.isRevealed||qEnded;
 
+    let entries = {};
+    try {
+      const rawE = ls.get("cw_entries_" + code);
+      if (rawE) entries = JSON.parse(rawE);
+    } catch(e) {}
+
     const acrossWords=puz.words.filter(w=>w.direction==="across"&&(!filter||w.clue.toLowerCase().includes(filter)||(w.answer&&w.answer.toLowerCase().includes(filter))||String(w.number)===filter));
     const downWords=puz.words.filter(w=>w.direction==="down"&&(!filter||w.clue.toLowerCase().includes(filter)||(w.answer&&w.answer.toLowerCase().includes(filter))||String(w.number)===filter));
 
     $("#qBody").innerHTML=`
       ${isEnded?`
-        <div class="card" style="background:color-mix(in srgb,var(--ok) 12%,var(--card));border:1.5px solid var(--ok);margin-bottom:12px;padding:10px 14px">
-          <b style="color:var(--ok)">🎉 Time's up! Game ended.</b>
-          <div class="mu" style="font-size:12px">All correct answers are now revealed beside each clue below.</div>
+        <div class="card" style="background:var(--card);border:1.5px solid var(--bd);margin-bottom:12px;padding:12px 14px">
+          <b style="color:var(--tx);font-size:15px">🎉 Time's up! Game ended.</b>
+          <div class="mu" style="font-size:12px;margin-top:2px">All correct answers are revealed below alongside your attempts (correct vs wrong).</div>
         </div>
       `:''}
       <div class="card">
@@ -237,7 +296,7 @@ async function questionsView(){
               <b style="font-size:15px;color:var(--ac)">${w.number}.</b>
               <span style="font-size:14px;line-height:1.4">${esc(w.clue)}</span>
               <span class="mu" style="font-size:12px;font-weight:700">(${w.answer.length} letters)</span>
-              ${isEnded&&w.answer&&!w.answer.includes('_')?`<div style="margin-top:4px"><span class="pill" style="background:color-mix(in srgb,var(--ok) 15%,var(--card));color:var(--ok);font-weight:800">Answer: ${esc(w.answer)}</span></div>`:''}
+              ${formatWordReview(w, isEnded, entries)}
             </div>
           `).join(""):`<p class="mu">No clues match filter</p>`}
         </div>
@@ -251,7 +310,7 @@ async function questionsView(){
               <b style="font-size:15px;color:var(--ac)">${w.number}.</b>
               <span style="font-size:14px;line-height:1.4">${esc(w.clue)}</span>
               <span class="mu" style="font-size:12px;font-weight:700">(${w.answer.length} letters)</span>
-              ${isEnded&&w.answer&&!w.answer.includes('_')?`<div style="margin-top:4px"><span class="pill" style="background:color-mix(in srgb,var(--ok) 15%,var(--card));color:var(--ok);font-weight:800">Answer: ${esc(w.answer)}</span></div>`:''}
+              ${formatWordReview(w, isEnded, entries)}
             </div>
           `).join(""):`<p class="mu">No clues match filter</p>`}
         </div>
@@ -366,24 +425,60 @@ function play(code,name,pid){
 
   const revealGridAnswers=()=>{
     if(!puz||!puz.solutionGrid)return;
+    const currentEntries={};
+
     for(let r=0;r<puz.rows;r++){
       for(let c=0;c<puz.cols;c++){
-        const ch=puz.solutionGrid[r][c];
-        if(ch&&ch!="."){
+        const sol=puz.solutionGrid[r][c];
+        if(sol&&sol!="."){
           const cell=document.getElementById(`k${r}_${c}`);
           if(cell){
             const inp=cell.querySelector("input");
-            if(inp){
-              inp.disabled=true;
-              if(!cell.classList.contains("ok")){
-                inp.value=ch;
-                cell.classList.add("rev");
+            const userVal=inp?(inp.value||"").trim().toUpperCase():"";
+            if(userVal) currentEntries[r+","+c]=userVal;
+            if(inp) inp.disabled=true;
+
+            const oldBadge=cell.querySelector(".w-typed");
+            if(oldBadge) oldBadge.remove();
+
+            if(userVal && userVal===sol){
+              // 1. Correct attempt
+              cell.classList.remove("wrong","rev");
+              cell.classList.add("ok");
+              if(inp){
+                inp.value=sol;
+                inp.style.color="var(--ok)";
               }
+              cell.title=`Correct! ${sol}`;
+            }else if(userVal && userVal!==sol){
+              // 2. Wrong attempt: keep user's typed letter (with strikethrough corner tag) AND show correct letter
+              cell.classList.remove("ok","rev");
+              cell.classList.add("wrong");
+              if(inp){
+                inp.value=sol;
+                inp.style.color="var(--ok)";
+              }
+              const badge=document.createElement("span");
+              badge.className="w-typed";
+              badge.innerHTML=`<s>${esc(userVal)}</s>`;
+              badge.title=`You typed: ${userVal} (Correct: ${sol})`;
+              cell.appendChild(badge);
+              cell.title=`You typed: ${userVal} | Correct: ${sol}`;
+            }else{
+              // 3. Unattempted: reveal in grey
+              cell.classList.remove("ok","wrong");
+              cell.classList.add("rev");
+              if(inp){
+                inp.value=sol;
+                inp.style.color="var(--mu)";
+              }
+              cell.title=`Revealed: ${sol}`;
             }
           }
         }
       }
     }
+    ls.set("cw_entries_"+code, JSON.stringify(currentEntries));
   };
 
   const finish=async()=>{
@@ -398,16 +493,40 @@ function play(code,name,pid){
       const r=await api("GET","/api/rooms/"+code);
       if(r&&r.puzzle){
         puz=r.puzzle;
+        revealGridAnswers();
+        const entries=JSON.parse(ls.get("cw_entries_"+code)||"{}");
+
+        let correctCells=0, wrongCells=0, unattemptedCells=0;
+        for(let r=0;r<puz.rows;r++){
+          for(let c=0;c<puz.cols;c++){
+            const sol=puz.solutionGrid[r][c];
+            if(sol&&sol!="."){
+              const u=entries[r+","+c];
+              if(!u) unattemptedCells++;
+              else if(u===sol) correctCells++;
+              else wrongCells++;
+            }
+          }
+        }
+
         $("#endNotice").style.display="block";
         $("#endNotice").innerHTML=`
-          <div style="background:color-mix(in srgb,var(--ok) 12%,var(--card));border:1.5px solid var(--ok);border-radius:8px;padding:12px 14px;margin-bottom:12px">
-            <b style="color:var(--ok);font-size:15px">🎉 Time's Up! Answers Revealed</b>
-            <div class="mu" style="font-size:13px;margin-top:2px">Unsolved cells have been filled in, and correct answers are displayed beside each clue below.</div>
+          <div style="background:var(--card);border:1.5px solid var(--bd);border-radius:10px;padding:12px 16px;margin-bottom:14px">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+              <b style="font-size:16px;color:var(--tx)">🎉 Time's Up! Answers Revealed</b>
+              <div class="row" style="margin:0;gap:8px">
+                <span class="pill" style="background:rgba(31,138,76,.18);color:var(--ok);font-weight:700">🟩 ${correctCells} Correct</span>
+                <span class="pill" style="background:rgba(192,57,43,.18);color:var(--bad);font-weight:700">🟥 ${wrongCells} Wrong</span>
+                <span class="pill" style="background:rgba(140,150,165,.2);color:var(--mu);font-weight:700">⬜ ${unattemptedCells} Unattempted</span>
+              </div>
+            </div>
+            <div class="mu" style="font-size:12.5px;margin-top:6px">
+              Your correct entries stay green. Wrong entries show your typed letter struck-through in the corner (<s>X</s>) alongside the correct letter.
+            </div>
           </div>
         `;
-        revealGridAnswers();
         const cluesContainer=document.querySelector("#cluesWrapper");
-        if(cluesContainer)cluesContainer.innerHTML=cluesHTML(puz,true,code);
+        if(cluesContainer)cluesContainer.innerHTML=cluesHTML(puz,true,code,entries);
         wirePopQuestions(code);
       }
     }catch(e){}
@@ -416,6 +535,7 @@ function play(code,name,pid){
   async function send(){
     const e={};
     document.querySelectorAll("#body input").forEach(i=>{if(i.value)e[i.dataset.r+","+i.dataset.c]=i.value});
+    ls.set("cw_entries_"+code, JSON.stringify(e));
     try{
       const r=await api("POST",`/api/rooms/${code}/answer`,{pid,entries:e});
       document.querySelectorAll(".c.f").forEach(c=>c.classList.remove("ok"));
@@ -438,7 +558,8 @@ function play(code,name,pid){
       started=true;
       const r=await api("GET","/api/rooms/"+code);
       puz=r.puzzle;
-      $("#body").innerHTML=gridHTML(puz,true)+`<div id="cluesWrapper">${cluesHTML(puz,s.status=="ended",code)}</div>`;
+      const entries=JSON.parse(ls.get("cw_entries_"+code)||"{}");
+      $("#body").innerHTML=gridHTML(puz,true)+`<div id="cluesWrapper">${cluesHTML(puz,s.status=="ended",code,entries)}</div>`;
       wire();
       wirePopQuestions(code);
       if(s.status=="ended")finish();
@@ -481,6 +602,10 @@ function play(code,name,pid){
     try{
       const s=await api("GET","/api/rooms/"+code);
       onState(s);
+      if(s.status==="ended"&&pollTimer){
+        clearInterval(pollTimer);
+        pollTimer=null;
+      }
     }catch(err){}
   },2000);
 
