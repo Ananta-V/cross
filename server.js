@@ -6,8 +6,39 @@ const crypto = require('crypto');
 const db = require('./db');
 
 const PORT = process.env.PORT || 3000;
-const PW = process.env.ADMIN_PASSWORD || 'admin';
 const clients = {};
+
+const getAdminPassword = () => {
+  const raw = process.env.ADMIN_PASSWORD || process.env.ADMIN_PW || '';
+  const trimmed = String(raw).trim().replace(/^["']|["']$/g, '');
+  return trimmed || 'admin';
+};
+
+const checkAdmin = (req, urlObj) => {
+  const expected = getAdminPassword();
+  let sent = req.headers['x-admin-password'];
+  if (!sent && req.headers['authorization']) {
+    sent = String(req.headers['authorization']).replace(/^Bearer\s+/i, '');
+    try { sent = decodeURIComponent(sent); } catch (e) {}
+  }
+  if (!sent && urlObj) {
+    sent = urlObj.searchParams.get('admin_pw') || urlObj.searchParams.get('pw');
+  }
+
+  const cleanSent = String(sent || '').trim().replace(/^["']|["']$/g, '');
+  const a = Buffer.from(cleanSent);
+  const b = Buffer.from(expected);
+  const ok = a.length === b.length && crypto.timingSafeEqual(a, b);
+
+  const isEnvSet = Boolean(process.env.ADMIN_PASSWORD || process.env.ADMIN_PW);
+  return {
+    ok,
+    isEnvSet,
+    expectedLen: expected.length,
+    sentLen: cleanSent.length,
+    isDefault: expected === 'admin'
+  };
+};
 
 const state = r => ({
   code: r.code,
@@ -107,12 +138,6 @@ const body = req => {
   });
 };
 
-const isAdmin = req => {
-  const a = Buffer.from(String(req.headers['x-admin-password'] || ''));
-  const b = Buffer.from(PW);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
-};
-
 const handler = async (req, res) => {
   const u = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
   const p = u.pathname;
@@ -139,7 +164,13 @@ const handler = async (req, res) => {
 
     // Admin endpoints
     if (p.startsWith('/api/admin/')) {
-      if (!isAdmin(req)) return json(res, 401, { error: 'Wrong admin password' });
+      const auth = checkAdmin(req, u);
+      if (!auth.ok) {
+        const hint = !auth.isEnvSet
+          ? "Vercel did NOT supply an ADMIN_PASSWORD environment variable to this deployment! Important: after saving an environment variable in Vercel Settings, you MUST redeploy (Deployments > click '...' > Redeploy) for it to take effect. Until redeployed, the default password is 'admin'."
+          : `Password mismatch (configured password length: ${auth.expectedLen}, entered length: ${auth.sentLen}). Make sure there are no accidental spaces or quotes.`;
+        return json(res, 401, { error: 'Wrong admin password', hint });
+      }
 
       if (p === '/api/admin/rooms' && m === 'GET') {
         const rooms = db.getAllRooms();
@@ -283,7 +314,7 @@ const handler = async (req, res) => {
 
 if (require.main === module) {
   http.createServer(handler).listen(PORT, () => {
-    console.log(`Crossword Rooms with SQLite on http://localhost:${PORT} (admin: /admin, password: ${PW === 'admin' ? 'admin (set ADMIN_PASSWORD to change)' : '(custom)'})`);
+    console.log(`Crossword Rooms with SQLite on http://localhost:${PORT} (admin: /admin, password: ${getAdminPassword() === 'admin' ? 'admin (set ADMIN_PASSWORD to change)' : '(custom configured)'})`);
   });
 }
 

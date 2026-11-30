@@ -23,7 +23,25 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:4px 6px;
 const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let tick,es,pollTimer,pw=sessionStorage.getItem("pw")||"";
 const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
-const api=async(m,u,b,adm)=>{const r=await fetch(u,{method:m,headers:{"content-type":"application/json",...(adm?{"x-admin-password":pw}:{})},body:b?JSON.stringify(b):undefined});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||("Error "+r.status));return j};
+const api=async(m,u,b,adm,customPw)=>{
+  const authPw=customPw!==undefined?customPw:pw;
+  const headers={
+    "content-type":"application/json",
+    ...(adm?{
+      "x-admin-password":authPw,
+      "authorization":"Bearer "+encodeURIComponent(authPw)
+    }:{})
+  };
+  const r=await fetch(u,{method:m,headers,body:b?JSON.stringify(b):undefined});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok){
+    const err=new Error(j.error||("Error "+r.status));
+    err.hint=j.hint;
+    err.status=r.status;
+    throw err;
+  }
+  return j;
+};
 
 const BUILTIN={"title":"The Startup Playbook - Crossword Challenge","description":"50 engaging entrepreneurship crossword clues based on The Startup Playbook.","categories":[{"name":"Startup Foundations","questions":[{"id":1,"question":"You spot a problem, build a solution and launch a new business. What have you created?","answer":"STARTUP"},{"id":2,"question":"Before your company exists, everything begins with a thought. What is that first spark called?","answer":"IDEA"},{"id":3,"question":"Customers keep complaining about the same frustration. What should an entrepreneur identify before building a solution?","answer":"PROBLEM"},{"id":4,"question":"Your customers struggle with a problem, and you create something to fix it. What is your answer to their problem called?","answer":"SOLUTION"},{"id":5,"question":"You take the risk, bring the idea to life and accept responsibility for the business. Who are you?","answer":"FOUNDER"},{"id":6,"question":"Your product is ready, but someone must actually buy or use it. Who is the most important person in your business?","answer":"CUSTOMER"},{"id":7,"question":"You explain what you sell, the result it provides, its price and terms. What are you presenting?","answer":"OFFER"},{"id":8,"question":"A customer pays for your product because it saves time, money or effort. What useful benefit are they receiving?","answer":"VALUE"},{"id":9,"question":"A customer has something they want or must solve. What is this basic requirement called?","answer":"NEED"},{"id":10,"question":"You can code, design, cook or solve a technical challenge. What ability can help you build a business?","answer":"SKILL"}]},{"name":"Market and Validation","questions":[{"id":11,"question":"Buyers and sellers meet to exchange products or services. What is this business environment called?","answer":"MARKET"},{"id":12,"question":"Before investing money, you study customers, competitors and their needs. What process are you performing?","answer":"RESEARCH"},{"id":13,"question":"You send the same set of questions to 100 potential customers to understand their preferences. What tool are you using?","answer":"SURVEY"},{"id":14,"question":"You sit down with a customer and ask about their real experiences with a problem. What kind of conversation is this?","answer":"INTERVIEW"},{"id":15,"question":"People actively want your product and are willing to buy it. What does this signal indicate?","answer":"DEMAND"},{"id":16,"question":"Instead of targeting everyone, you focus on college students who need affordable coding tools. What have you identified?","answer":"SEGMENT"},{"id":17,"question":"Another company sells a product that solves the same customer's problem. Who are they in your business journey?","answer":"COMPETITOR"},{"id":18,"question":"Your customer could use another product, a manual method or simply do nothing. Each of these is an what?","answer":"ALTERNATIVE"},{"id":19,"question":"Customers tell you what they liked, disliked and want improved. What valuable information are they giving you?","answer":"FEEDBACK"},{"id":20,"question":"You launch your product with a small group before releasing it to the entire market. What is this trial called?","answer":"PILOT"}]},{"name":"Money and Business Models","questions":[{"id":21,"question":"Your startup sells 100 products at ₹500 each. The total money earned from those sales is called what?","answer":"REVENUE"},{"id":22,"question":"After subtracting all business costs from revenue, the money remaining is called what?","answer":"PROFIT"},{"id":23,"question":"Your business needs money immediately to pay suppliers and expenses. What readily available money does it need?","answer":"CASH"},{"id":24,"question":"You plan how much money will come in and how much you can spend next month. What are you preparing?","answer":"BUDGET"},{"id":25,"question":"Making, selling or delivering your product requires money. What is this financial requirement called?","answer":"COST"},{"id":26,"question":"A customer pays ₹1,000 for your product. What is the amount charged to the customer called?","answer":"PRICE"},{"id":27,"question":"Your selling price is higher than the relevant cost. The difference, often expressed as a percentage, is your what?","answer":"MARGIN"},{"id":28,"question":"Your business earns exactly enough to cover its total costs, with no profit or loss. What point have you reached?","answer":"BREAKEVEN"},{"id":29,"question":"Your startup has ₹3 lakh remaining and spends ₹50,000 each month. How long it can survive is its cash what?","answer":"RUNWAY"},{"id":30,"question":"Customers pay every month for continued access to your software. Which business model are you using?","answer":"SUBSCRIPTION"}]},{"name":"Branding and Marketing","questions":[{"id":31,"question":"Customers recognise your company and associate it with a particular promise and experience. What have you built?","answer":"BRAND"},{"id":32,"question":"A simple visual symbol helps people recognise your startup instantly. What is this symbol called?","answer":"LOGO"},{"id":33,"question":"Customers believe your company will deliver what it promises. What have you earned?","answer":"TRUST"},{"id":34,"question":"Your startup is known as the affordable coding platform for engineering students. How is your business distinguished in customers' minds?","answer":"POSITIONING"},{"id":35,"question":"You publish tutorials, videos and useful posts to educate and attract potential customers. What are you creating?","answer":"CONTENT"},{"id":36,"question":"You personally contact a potential customer with a relevant message about your product. What marketing activity is this?","answer":"OUTREACH"},{"id":37,"question":"A satisfied customer tells their friend to buy your product. What powerful form of marketing have you received?","answer":"REFERRAL"},{"id":38,"question":"Two businesses work together to reach customers and create mutual benefits. What is this arrangement called?","answer":"PARTNERSHIP"},{"id":39,"question":"You organise a series of advertisements and promotions to achieve one marketing goal. What are you running?","answer":"CAMPAIGN"},{"id":40,"question":"Your startup wants to reach college students interested in AI and coding. What is this intended group called?","answer":"AUDIENCE"}]},{"name":"Execution, Growth and Risk","questions":[{"id":41,"question":"You track monthly sales, customer enquiries and website visits to understand performance. Each measurement is called a what?","answer":"METRIC"},{"id":42,"question":"A website visitor becomes a paying customer after clicking the purchase button. What business process has occurred?","answer":"CONVERSION"},{"id":43,"question":"Customers continue using your product instead of leaving for competitors. What are you improving?","answer":"RETENTION"},{"id":44,"question":"A supplier suddenly increases prices, threatening your startup's profits. What uncertain threat does this represent?","answer":"RISK"},{"id":45,"question":"You decide your goals, actions and deadlines before launching your business. What are you creating?","answer":"PLAN"},{"id":46,"question":"You stop chasing every new idea and concentrate on the three most important tasks. What are you demonstrating?","answer":"FOCUS"},{"id":47,"question":"You consistently follow your routine and complete important work even when motivation is low. What quality are you showing?","answer":"DISCIPLINE"},{"id":48,"question":"Your startup gains more customers, sales and market reach over time. What is this progress called?","answer":"GROWTH"},{"id":49,"question":"You promised a customer a working website and successfully hand it over. What have you completed?","answer":"DELIVERY"},{"id":50,"question":"After testing your idea, receiving feedback and reviewing results, you understand what to improve. What have you gained?","answer":"LEARNING"}]}]};
 
@@ -248,9 +266,60 @@ async function questionsView(){
 
 /* ---------- ADMIN ---------- */
 async function admin(){
-  const login=async()=>{try{await api("GET","/api/admin/rooms",null,true);return true}catch(e){return false}};
-  if(!pw||!(await login())){$("#app").innerHTML=`<div class="card"><h2>Admin login</h2><div class="row"><input id="pw" type="password" placeholder="Admin password"><button id="go">Log in</button></div><div id="m" class="warn"></div></div>`;
-    $("#go").onclick=async()=>{pw=$("#pw").value;if(await login()){sessionStorage.setItem("pw",pw);admin()}else $("#m").textContent="Wrong password."};return}
+  let lastLoginErr=null;
+  const login=async(testPw)=>{
+    try{
+      const p=testPw!==undefined?testPw:pw;
+      await api("GET","/api/admin/rooms",null,true,p);
+      return true;
+    }catch(e){
+      lastLoginErr=e;
+      return false;
+    }
+  };
+
+  if(!pw||!(await login())){
+    $("#app").innerHTML=`
+      <div class="card" style="max-width:480px;margin:24px auto">
+        <h2>Admin Login</h2>
+        <p class="mu" style="font-size:13px;margin:-4px 0 12px">Enter the admin password configured in your environment.</p>
+        <div class="row" style="margin:0 0 8px">
+          <input id="pw" type="password" placeholder="Admin password" style="flex:1" autocomplete="current-password">
+          <button id="go" style="padding:8px 18px">Log in</button>
+        </div>
+        <div id="m" class="warn" style="font-size:13px;line-height:1.4"></div>
+      </div>
+    `;
+
+    const doLogin=async()=>{
+      const val=($("#pw").value||"").trim().replace(/^["']|["']$/g,'');
+      if(!val){
+        $("#m").textContent="Please enter an admin password.";
+        return;
+      }
+      $("#go").disabled=true;
+      $("#go").textContent="Verifying...";
+      $("#m").innerHTML="";
+
+      const ok=await login(val);
+      if(ok){
+        pw=val;
+        sessionStorage.setItem("pw",pw);
+        admin();
+      }else{
+        $("#go").disabled=false;
+        $("#go").textContent="Log in";
+        const msg=lastLoginErr?(lastLoginErr.message||"Wrong password."):"Wrong password.";
+        const hint=lastLoginErr&&lastLoginErr.hint?`<div style="margin-top:6px;font-size:12px;color:var(--tx);opacity:0.85">${esc(lastLoginErr.hint)}</div>`:"";
+        $("#m").innerHTML=`<b>${esc(msg)}</b>${hint}`;
+      }
+    };
+
+    $("#go").onclick=doLogin;
+    $("#pw").onkeydown=e=>{if(e.key==="Enter")doLogin()};
+    setTimeout(()=>{const el=$("#pw");if(el)el.focus()},50);
+    return;
+  }
   $("#app").innerHTML=`<h1>Admin</h1>
   <div class="card"><h2>Built-in set: ${esc(BUILTIN.title)}</h2><div class="row"><select id="bs"><option value="all">All 50 words (one big grid)</option>${BUILTIN.categories.map((c,i)=>`<option value="${i}">${esc(c.name)} (${c.questions.length} words)</option>`).join("")}</select><button id="bl">Load &amp; generate</button></div></div>
   <div class="card"><h2>Import a set</h2><p class="mu">Paste JSON <code>[{"answer":"STARTUP","clue":"..."}]</code>, the categories format, or lines like <code>STARTUP: A young business</code>, or load a file.</p>
