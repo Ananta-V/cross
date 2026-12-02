@@ -5,8 +5,8 @@ const fs = require('fs');
 const isVercel = Boolean(process.env.VERCEL || process.env.NOW_REGION);
 const DB_FILE = process.env.SQLITE_DB || (isVercel ? path.join('/tmp', 'crossword.db') : path.join(__dirname, 'crossword.db'));
 
-const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
-const SUPABASE_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY || process.env.SUPABASE_ANON_KEY || '';
+const SUPABASE_URL = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '').replace(/\/$/, '');
+const SUPABASE_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
 const hasSupabase = Boolean(SUPABASE_URL && SUPABASE_KEY);
 
 try {
@@ -282,7 +282,7 @@ const db = {
     if (!r || !r.code) return;
     sqliteEngine.saveRoom(r);
     if (r.puzzle && Array.isArray(r.puzzle.words)) {
-      sqliteEngine.saveWords(r.puzzle.words, r.title || r.code);
+      await db.saveWords(r.puzzle.words, r.title || r.code);
     }
 
     if (hasSupabase) {
@@ -328,15 +328,80 @@ const db = {
   },
 
   saveWords: async (words, source = '') => {
-    return sqliteEngine.saveWords(words, source);
+    if (!Array.isArray(words) || !words.length) return 0;
+    const addedLocal = sqliteEngine.saveWords(words, source);
+
+    if (hasSupabase) {
+      const now = Date.now();
+      const src = String(source || '').slice(0, 80);
+      const seen = new Set();
+      const rows = [];
+      for (const item of words) {
+        const w = String(item.answer || item.word || '').toUpperCase().replace(/[^A-Z]/g, '');
+        const q = String(item.clue || item.question || '').trim();
+        if (w.length < 2 || !q) continue;
+        const key = w + '||' + q;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        rows.push({ word: w, question: q, letters: w.length, source: src, created_at: now });
+      }
+      if (rows.length) {
+        try {
+          await fetch(`${SUPABASE_URL}/rest/v1/crossword_word_bank?on_conflict=word,question`, {
+            method: 'POST',
+            headers: {
+              ...sbHeaders(),
+              'Prefer': 'resolution=ignore-duplicates'
+            },
+            body: JSON.stringify(rows)
+          });
+        } catch (e) {
+          console.warn('Supabase saveWords error:', e.message);
+        }
+      }
+    }
+    return addedLocal;
   },
 
   getAllWords: async () => {
+    if (hasSupabase) {
+      try {
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/crossword_word_bank?select=id,word,question,letters,source,created_at&order=word.asc,id.asc&limit=5000`, {
+          headers: sbHeaders()
+        });
+        if (res.ok) {
+          const rows = await res.json();
+          if (Array.isArray(rows)) {
+            return rows.map(row => ({
+              id: Number(row.id),
+              word: row.word,
+              question: row.question,
+              letters: Number(row.letters) || String(row.word || '').length,
+              source: row.source || '',
+              createdAt: Number(row.created_at) || 0
+            }));
+          }
+        }
+      } catch (e) {
+        console.warn('Supabase getAllWords error, falling back to local:', e.message);
+      }
+    }
     return sqliteEngine.getAllWords();
   },
 
   deleteWord: async id => {
-    return sqliteEngine.deleteWord(id);
+    if (!id) return;
+    sqliteEngine.deleteWord(id);
+    if (hasSupabase) {
+      try {
+        await fetch(`${SUPABASE_URL}/rest/v1/crossword_word_bank?id=eq.${encodeURIComponent(String(id))}`, {
+          method: 'DELETE',
+          headers: sbHeaders()
+        });
+      } catch (e) {
+        console.warn('Supabase deleteWord error:', e.message);
+      }
+    }
   }
 };
 

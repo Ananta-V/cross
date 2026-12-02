@@ -191,7 +191,7 @@ const handler = async (req, res) => {
 
   // API root / health check
   if ((p === '/api' || p === '/api/') && m === 'GET') {
-    return json(res, 200, { ok: true, name: 'Crossword Rooms API', time: Date.now() });
+    return json(res, 200, { ok: true, name: 'Crossword Rooms API', db: db.type, time: Date.now() });
   }
 
   // Public global Word Bank endpoint
