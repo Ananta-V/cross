@@ -396,7 +396,7 @@ async function admin(){
   }
   $("#app").innerHTML=`<h1>Admin</h1>
   <div class="card"><h2>Built-in set: ${esc(BUILTIN.title)}</h2><div class="row"><select id="bs"><option value="all">All 50 words (one big grid)</option>${BUILTIN.categories.map((c,i)=>`<option value="${i}">${esc(c.name)} (${c.questions.length} words)</option>`).join("")}</select><button id="bl">Load &amp; generate</button></div></div>
-  <div class="card"><h2>Import a set</h2><p class="mu">Paste JSON <code>[{"answer":"STARTUP","clue":"..."}]</code>, the categories format, or lines like <code>STARTUP: A young business</code>, or load a file.</p>
+  <div class="card"><div class="row" style="justify-content:space-between;margin:0 0 6px"><h2 style="margin:0">Import a set</h2><button type="button" class="s" id="cpFmt" style="padding:6px 12px;font-size:13px">📋 Copy JSON Format (for Prompt)</button></div><p class="mu">Paste JSON <code>[{"answer":"STARTUP","clue":"..."}]</code>, the categories format, or lines like <code>STARTUP: A young business</code>, or load a file.</p>
   <textarea id="src"></textarea><div class="row"><input type="file" id="file" accept=".json,.txt,.csv"><input id="ttl" placeholder="Set title" value="My crossword"><button id="gen">Generate crossword</button></div></div>
   <div class="card">
     <h2>Game Rules</h2>
@@ -447,6 +447,15 @@ async function admin(){
   $("#optModeLetter").onchange=()=>{
     if($("#optModeLetter").checked){$("#optModeWord").checked=false;}
     else{$("#optModeWord").checked=true;}
+  };
+  $("#cpFmt").onclick=async()=>{
+    const fmt=`Generate a crossword word set as a valid JSON array ONLY (no markdown, no extra text).\nRules:\n- "answer": single uppercase word, letters A-Z only, no spaces or punctuation, minimum 2 letters.\n- "clue": clear, concise question or clue for the answer.\n- Include overlapping letters across words so they intersect well in a crossword grid.\n\nFormat:\n[\n  { "answer": "STARTUP", "clue": "A newly created business built to solve a problem" },\n  { "answer": "FOUNDER", "clue": "Person who starts and takes responsibility for a company" }\n]`;
+    try{
+      await navigator.clipboard.writeText(fmt);
+    }catch(e){
+      const ta=document.createElement("textarea");ta.value=fmt;document.body.appendChild(ta);ta.select();document.execCommand("copy");ta.remove();
+    }
+    const b=$("#cpFmt");const old=b.textContent;b.textContent="✔ Copied JSON Format!";setTimeout(()=>{if(b)b.textContent=old},1800);
   };
   $("#bl").onclick=()=>{const v=$("#bs").value,qs=v=="all"?BUILTIN.categories.flatMap(c=>c.questions):BUILTIN.categories[v].questions;$("#src").value=JSON.stringify(qs.map(q=>({answer:q.answer,clue:q.question})),null,1);$("#ttl").value=v=="all"?"Startup Playbook: All 50":"Startup Playbook: "+BUILTIN.categories[v].name;$("#gen").click()};
   $("#file").onchange=async e=>{const f=e.target.files[0];if(f)$("#src").value=await f.text()};
