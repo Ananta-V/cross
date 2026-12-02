@@ -277,6 +277,34 @@ const handler = async (req, res) => {
         return json(res, 200, { ok: 1 });
       }
 
+      if (p === '/api/admin/words' && m === 'GET') {
+        try {
+          const rooms = await db.getAllRooms();
+          for (const r of Object.values(rooms)) {
+            if (r && r.puzzle && Array.isArray(r.puzzle.words)) {
+              await db.saveWords(r.puzzle.words, r.title || r.code);
+            }
+          }
+        } catch (e) {}
+        const words = await db.getAllWords();
+        return json(res, 200, words);
+      }
+
+      if (p === '/api/admin/words' && m === 'POST') {
+        const b = await body(req);
+        if (!Array.isArray(b.words)) {
+          return json(res, 400, { error: 'Expected words array' });
+        }
+        const added = await db.saveWords(b.words, b.source || 'Manual');
+        return json(res, 200, { ok: 1, added });
+      }
+
+      const wm = p.match(/^\/api\/admin\/words\/(\d+)\/delete$/);
+      if (wm && m === 'POST') {
+        await db.deleteWord(Number(wm[1]));
+        return json(res, 200, { ok: 1 });
+      }
+
       return json(res, 404, { error: 'Not found' });
     }
 

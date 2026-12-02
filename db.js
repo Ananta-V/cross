@@ -30,6 +30,15 @@ try {
       created_at INTEGER,
       players TEXT
     );
+    CREATE TABLE IF NOT EXISTS word_bank (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      word TEXT NOT NULL,
+      question TEXT NOT NULL,
+      letters INTEGER NOT NULL,
+      source TEXT DEFAULT '',
+      created_at INTEGER NOT NULL,
+      UNIQUE(word, question)
+    );
   `);
 
   const parseRow = row => {
@@ -99,8 +108,52 @@ try {
       if (!code) return;
       const stmt = sqlite.prepare('DELETE FROM rooms WHERE code = ?');
       stmt.run(String(code).toUpperCase());
+    },
+    saveWords: (words, source = '') => {
+      if (!Array.isArray(words) || !words.length) return 0;
+      const stmt = sqlite.prepare(`
+        INSERT OR IGNORE INTO word_bank (word, question, letters, source, created_at)
+        VALUES (?, ?, ?, ?, ?)
+      `);
+      const now = Date.now();
+      const src = String(source || '').slice(0, 80);
+      let added = 0;
+      for (const item of words) {
+        const w = String(item.answer || item.word || '').toUpperCase().replace(/[^A-Z]/g, '');
+        const q = String(item.clue || item.question || '').trim();
+        if (w.length < 2 || !q) continue;
+        const info = stmt.run(w, q, w.length, src, now);
+        if (info && info.changes > 0) added++;
+      }
+      return added;
+    },
+    getAllWords: () => {
+      const stmt = sqlite.prepare('SELECT id, word, question, letters, source, created_at FROM word_bank ORDER BY word ASC, id ASC');
+      return stmt.all().map(row => ({
+        id: row.id,
+        word: row.word,
+        question: row.question,
+        letters: Number(row.letters) || String(row.word || '').length,
+        source: row.source || '',
+        createdAt: Number(row.created_at) || 0
+      }));
+    },
+    deleteWord: id => {
+      if (!id) return;
+      const stmt = sqlite.prepare('DELETE FROM word_bank WHERE id = ?');
+      stmt.run(Number(id));
     }
   };
+
+  // Backfill word_bank from existing rooms if any
+  try {
+    const existingRooms = sqliteEngine.getAllRooms();
+    for (const r of Object.values(existingRooms)) {
+      if (r && r.puzzle && Array.isArray(r.puzzle.words)) {
+        sqliteEngine.saveWords(r.puzzle.words, r.title || r.code);
+      }
+    }
+  } catch (err) {}
 
   // Migrate legacy data.json if table is empty
   try {
@@ -119,12 +172,31 @@ try {
 
 // In-memory fallback
 let memRooms = {};
+let memWords = [];
+let memWordId = 1;
 if (!sqliteEngine) {
   sqliteEngine = {
     getRoom: code => memRooms[String(code).toUpperCase()] || null,
     getAllRooms: () => ({ ...memRooms }),
     saveRoom: r => { if (r && r.code) memRooms[String(r.code).toUpperCase()] = r; },
-    deleteRoom: code => { delete memRooms[String(code).toUpperCase()]; }
+    deleteRoom: code => { delete memRooms[String(code).toUpperCase()]; },
+    saveWords: (words, source = '') => {
+      if (!Array.isArray(words) || !words.length) return 0;
+      const now = Date.now();
+      const src = String(source || '').slice(0, 80);
+      let added = 0;
+      for (const item of words) {
+        const w = String(item.answer || item.word || '').toUpperCase().replace(/[^A-Z]/g, '');
+        const q = String(item.clue || item.question || '').trim();
+        if (w.length < 2 || !q) continue;
+        if (memWords.some(x => x.word === w && x.question === q)) continue;
+        memWords.push({ id: memWordId++, word: w, question: q, letters: w.length, source: src, createdAt: now });
+        added++;
+      }
+      return added;
+    },
+    getAllWords: () => [...memWords].sort((a, b) => a.word.localeCompare(b.word) || a.id - b.id),
+    deleteWord: id => { memWords = memWords.filter(x => x.id !== Number(id)); }
   };
 }
 
@@ -209,6 +281,9 @@ const db = {
   saveRoom: async r => {
     if (!r || !r.code) return;
     sqliteEngine.saveRoom(r);
+    if (r.puzzle && Array.isArray(r.puzzle.words)) {
+      sqliteEngine.saveWords(r.puzzle.words, r.title || r.code);
+    }
 
     if (hasSupabase) {
       try {
@@ -250,6 +325,18 @@ const db = {
         console.warn('Supabase deleteRoom error:', e.message);
       }
     }
+  },
+
+  saveWords: async (words, source = '') => {
+    return sqliteEngine.saveWords(words, source);
+  },
+
+  getAllWords: async () => {
+    return sqliteEngine.getAllWords();
+  },
+
+  deleteWord: async id => {
+    return sqliteEngine.deleteWord(id);
   }
 };
 

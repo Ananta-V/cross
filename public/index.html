@@ -431,7 +431,34 @@ async function admin(){
       </div>
     </div>
   </div>
-  <div id="out"></div><div class="card"><h2>Rooms</h2><div id="rooms" class="mu">None yet.</div></div>`;
+  <div id="out"></div>
+  <div class="card"><h2>Rooms</h2><div id="rooms" class="mu">None yet.</div></div>
+  <div class="card">
+    <div class="row" style="justify-content:space-between;margin:0 0 8px">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <h2 style="margin:0">Saved Word Bank (Reference)</h2>
+        <span class="pill" id="wbCount">0 words</span>
+      </div>
+      <div class="row" style="margin:0">
+        <button type="button" class="s" id="wbSyncBuiltin" style="padding:6px 12px;font-size:13px">+ Save Built-in 50</button>
+        <button type="button" id="wbExportPdf" style="padding:6px 14px;font-size:13px">📄 Export Filtered PDF</button>
+      </div>
+    </div>
+    <div class="row" style="margin:8px 0">
+      <input id="wbSearch" placeholder="🔍 Search question or word..." style="flex:2;min-width:170px">
+      <input id="wbPrefix" placeholder="Prefix (starts with)" style="width:145px;text-transform:uppercase">
+      <input id="wbSuffix" placeholder="Postfix (ends with)" style="width:145px;text-transform:uppercase">
+      <input id="wbLen" type="number" min="2" max="40" placeholder="Letters" style="width:95px">
+      <select id="wbSort" style="min-width:165px">
+        <option value="word_asc">Sort: A → Z</option>
+        <option value="word_desc">Sort: Z → A</option>
+        <option value="len_asc">Sort: Shortest first</option>
+        <option value="len_desc">Sort: Longest first</option>
+        <option value="recent">Sort: Most recent</option>
+      </select>
+    </div>
+    <div id="wbTableWrap" class="scroll"><p class="mu">Loading word bank...</p></div>
+  </div>`;
   const getRules=()=>({
     greenFeedback:$("#optGreen").checked,
     writeOnce:$("#optWriteOnce").checked,
@@ -461,6 +488,7 @@ async function admin(){
   $("#file").onchange=async e=>{const f=e.target.files[0];if(f)$("#src").value=await f.text()};
   $("#gen").onclick=()=>{$("#gen").textContent="Generating...";setTimeout(()=>{show(generate(parse($("#src").value),$("#ttl").value));$("#gen").textContent="Generate crossword"},30)};
   function show(p){if(!p){$("#out").innerHTML=`<div class="card warn">No valid words found.</div>`;return}
+    api("POST","/api/admin/words",{words:p.words,source:p.title},true).then(()=>loadWords()).catch(()=>{});
     const J=JSON.stringify(p,null,2);
     $("#out").innerHTML=`<div class="card"><h2>Generated: ${esc(p.title)} <span class="pill">${p.rows}x${p.cols}, ${p.words.length} words</span></h2>
     ${p.unplaced.length?`<p class="warn">Could not intersect: ${esc(p.unplaced.join(", "))}. Add related words or regenerate.</p>`:""}
@@ -492,7 +520,170 @@ async function admin(){
       load();
     });
   }catch(e){}}
-  load();tick=setInterval(load,2000)}
+  let allWords=[];
+  const getFilteredWords=()=>{
+    const q=($("#wbSearch")?.value||"").trim().toLowerCase();
+    const pre=($("#wbPrefix")?.value||"").trim().toUpperCase().replace(/[^A-Z]/g,"");
+    const suf=($("#wbSuffix")?.value||"").trim().toUpperCase().replace(/[^A-Z]/g,"");
+    const lenRaw=$("#wbLen")?.value||"";
+    const len=lenRaw?Number(lenRaw):0;
+    const sort=$("#wbSort")?.value||"word_asc";
+
+    const list=allWords.filter(w=>{
+      const word=String(w.word||"").toUpperCase();
+      const ques=String(w.question||"").toLowerCase();
+      if(q && !word.toLowerCase().includes(q) && !ques.includes(q)) return false;
+      if(pre && !word.startsWith(pre)) return false;
+      if(suf && !word.endsWith(suf)) return false;
+      if(len>0 && w.letters!==len) return false;
+      return true;
+    });
+
+    list.sort((a,b)=>{
+      if(sort==="word_asc") return a.word.localeCompare(b.word);
+      if(sort==="word_desc") return b.word.localeCompare(a.word);
+      if(sort==="len_asc") return a.letters-b.letters || a.word.localeCompare(b.word);
+      if(sort==="len_desc") return b.letters-a.letters || a.word.localeCompare(b.word);
+      return (b.createdAt||0)-(a.createdAt||0) || b.id-a.id;
+    });
+    return { list, q, pre, suf, len, sort };
+  };
+
+  const renderWordBank=()=>{
+    const { list }=getFilteredWords();
+    const countEl=$("#wbCount");
+    if(countEl) countEl.textContent=`Showing ${list.length} of ${allWords.length} words`;
+    const wrap=$("#wbTableWrap");
+    if(!wrap) return;
+    if(!list.length){
+      wrap.innerHTML=`<p class="mu">${allWords.length?"No words match the current filters.":"No words saved yet. Generate a crossword, create a room, or click '+ Save Built-in 50'."}</p>`;
+      return;
+    }
+    wrap.innerHTML=`
+      <table>
+        <thead>
+          <tr>
+            <th style="width:62%">Question</th>
+            <th style="width:12%;text-align:center">Letters</th>
+            <th style="width:22%">Word</th>
+            <th style="width:4%"></th>
+          </tr>
+        </thead>
+        <tbody>
+          ${list.map(w=>`
+            <tr>
+              <td>${esc(w.question)}</td>
+              <td style="text-align:center;font-weight:700">${w.letters}</td>
+              <td style="font-weight:800;letter-spacing:.05em;color:var(--ok)">${esc(w.word)}</td>
+              <td><button type="button" class="s" data-del-word="${w.id}" title="Remove from bank" style="padding:2px 7px;font-size:12px">×</button></td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>
+    `;
+    wrap.querySelectorAll("button[data-del-word]").forEach(btn=>{
+      btn.onclick=async()=>{
+        await api("POST",`/api/admin/words/${btn.dataset.delWord}/delete`,{},true);
+        loadWords();
+      };
+    });
+  };
+
+  async function loadWords(){
+    try{
+      allWords=await api("GET","/api/admin/words",null,true);
+      renderWordBank();
+    }catch(e){}
+  }
+
+  ["#wbSearch","#wbPrefix","#wbSuffix","#wbLen"].forEach(sel=>{
+    const el=$(sel);
+    if(el) el.oninput=renderWordBank;
+  });
+  if($("#wbSort")) $("#wbSort").onchange=renderWordBank;
+
+  if($("#wbSyncBuiltin")){
+    $("#wbSyncBuiltin").onclick=async()=>{
+      const btn=$("#wbSyncBuiltin");
+      btn.disabled=true;
+      const qs=BUILTIN.categories.flatMap(c=>c.questions).map(q=>({answer:q.answer,clue:q.question}));
+      try{
+        await api("POST","/api/admin/words",{words:qs,source:BUILTIN.title},true);
+        await loadWords();
+      }catch(e){alert(e.message)}
+      btn.disabled=false;
+    };
+  }
+
+  if($("#wbExportPdf")){
+    $("#wbExportPdf").onclick=()=>{
+      const { list, q, pre, suf, len, sort }=getFilteredWords();
+      if(!list.length){alert("No words to export with the current filters.");return}
+      const sortLabels={word_asc:"Alphabetical (A → Z)",word_desc:"Alphabetical (Z → A)",len_asc:"Letters (Shortest first)",len_desc:"Letters (Longest first)",recent:"Most recent"};
+      const activeFilters=[];
+      if(q) activeFilters.push(`Search: "${q}"`);
+      if(pre) activeFilters.push(`Prefix: "${pre}"`);
+      if(suf) activeFilters.push(`Postfix: "${suf}"`);
+      if(len>0) activeFilters.push(`Letters: ${len}`);
+      activeFilters.push(`Sort: ${sortLabels[sort]||sort}`);
+
+      const win=window.open("","_blank","width=920,height=780");
+      if(!win){alert("Please allow popups to export PDF.");return}
+      win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Crossword Reference Sheet</title>
+        <style>
+          @page { size: A4; margin: 14mm; }
+          * { box-sizing: border-box; }
+          body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; color: #111827; margin: 0; padding: 16px; background: #fff; }
+          .hdr { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #111827; padding-bottom: 10px; margin-bottom: 12px; }
+          h1 { margin: 0; font-size: 20px; }
+          .meta { font-size: 12px; color: #4b5563; margin-top: 4px; }
+          .filters { font-size: 12px; background: #f3f4f6; border: 1px solid #d1d5db; border-radius: 6px; padding: 6px 10px; margin-bottom: 12px; color: #374151; }
+          table { width: 100%; border-collapse: collapse; font-size: 13px; }
+          thead { display: table-header-group; }
+          tr { break-inside: avoid; page-break-inside: avoid; }
+          th { background: #111827; color: #fff; text-align: left; padding: 8px 10px; font-weight: 700; }
+          td { border: 1px solid #d1d5db; padding: 7px 10px; vertical-align: top; line-height: 1.4; }
+          tbody tr:nth-child(even) { background: #f9fafb; }
+          .col-len { width: 11%; text-align: center; font-weight: 700; }
+          .col-word { width: 22%; font-weight: 800; letter-spacing: .06em; color: #065f46; }
+          .no-print { margin-bottom: 12px; display: flex; gap: 8px; }
+          .no-print button { padding: 8px 14px; border: 0; border-radius: 6px; background: #111827; color: #fff; font-weight: 700; cursor: pointer; }
+          @media print { .no-print { display: none; } body { padding: 0; } }
+        </style>
+      </head><body>
+        <div class="no-print"><button onclick="window.print()">🖨️ Print / Save as PDF</button></div>
+        <div class="hdr">
+          <div>
+            <h1>Crossword Word Reference</h1>
+            <div class="meta">Generated on ${esc(new Date().toLocaleString())} &bull; Total: <b>${list.length}</b> words</div>
+          </div>
+        </div>
+        <div class="filters"><b>Applied Filters:</b> ${esc(activeFilters.join(" | "))}</div>
+        <table>
+          <thead>
+            <tr>
+              <th>Question</th>
+              <th style="text-align:center">Letters</th>
+              <th>Word</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${list.map(w=>`
+              <tr>
+                <td>${esc(w.question)}</td>
+                <td class="col-len">${w.letters}</td>
+                <td class="col-word">${esc(w.word)}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </body></html>`);
+      win.document.close();
+      setTimeout(()=>{try{win.focus();win.print()}catch(e){}},250);
+    };
+  }
+
+  load();loadWords();tick=setInterval(load,2000)}
 
 /* ---------- HOME / PLAYER ---------- */
 function home(){
