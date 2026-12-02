@@ -40,12 +40,24 @@ const checkAdmin = (req, urlObj) => {
   };
 };
 
+const normalizeSettings = raw => {
+  const s = raw || {};
+  return {
+    greenFeedback: s.greenFeedback === undefined ? true : Boolean(s.greenFeedback),
+    writeOnce: Boolean(s.writeOnce),
+    writeOnceMode: s.writeOnceMode === 'word' ? 'word' : 'letter'
+  };
+};
+
+const getRoomSettings = r => normalizeSettings(r && r.puzzle && r.puzzle.settings);
+
 const state = r => ({
   code: r.code,
   title: r.title,
   status: r.status,
   startedAt: r.startedAt,
   minutes: r.minutes,
+  settings: getRoomSettings(r),
   serverNow: Date.now(),
   players: Object.values(r.players || {}).map(p => ({ name: p.name, score: p.score })).sort((a, b) => b.score - a.score)
 });
@@ -223,7 +235,7 @@ const handler = async (req, res) => {
         const newRoom = {
           code,
           title: String(b.puzzle.title || 'Crossword').slice(0, 80),
-          puzzle: b.puzzle,
+          puzzle: { ...b.puzzle, settings: normalizeSettings(b.settings || b.puzzle.settings) },
           minutes: Math.max(1, Math.min(240, Number(b.minutes) || 10)),
           status: 'lobby',
           startedAt: 0,
@@ -234,14 +246,21 @@ const handler = async (req, res) => {
         return json(res, 200, { code });
       }
 
-      const mm = p.match(/^\/api\/admin\/rooms\/(\w+)\/(start|end|delete)$/);
+      const mm = p.match(/^\/api\/admin\/rooms\/(\w+)\/(start|end|delete|settings)$/);
       if (mm && m === 'POST') {
         const code = mm[1].toUpperCase();
         const action = mm[2];
         const r = await db.getRoom(code);
         if (!r) return json(res, 404, { error: 'No room found' });
 
-        if (action === 'start' && r.status === 'lobby') {
+        if (action === 'settings') {
+          const b = await body(req);
+          r.puzzle = r.puzzle || {};
+          r.puzzle.settings = normalizeSettings({ ...getRoomSettings(r), ...(b || {}) });
+          await db.saveRoom(r);
+          push(r.code);
+          return json(res, 200, { ok: 1, settings: r.puzzle.settings });
+        } else if (action === 'start' && r.status === 'lobby') {
           r.status = 'live';
           r.startedAt = Date.now();
           await db.saveRoom(r);
@@ -327,12 +346,37 @@ const handler = async (req, res) => {
         }
         return json(res, 400, { error: 'Game is not live' });
       }
-      const s = score(r, b.entries || {});
+      const settings = getRoomSettings(r);
+      const prev = pl.entries || {};
+      const next = { ...(b.entries || {}) };
+      if (settings.writeOnce) {
+        if (settings.writeOnceMode === 'letter') {
+          for (const [k, v] of Object.entries(prev)) {
+            if (v) next[k] = v;
+          }
+        } else if (settings.writeOnceMode === 'word') {
+          for (const w of (r.puzzle.words || [])) {
+            const ks = [];
+            let allFilled = true;
+            for (let i = 0; i < w.answer.length; i++) {
+              const R = w.row + (w.direction === 'down' ? i : 0);
+              const C = w.col + (w.direction === 'across' ? i : 0);
+              const k = R + ',' + C;
+              ks.push(k);
+              if (!prev[k]) allFilled = false;
+            }
+            if (allFilled) {
+              ks.forEach(k => { next[k] = prev[k]; });
+            }
+          }
+        }
+      }
+      const s = score(r, next);
       pl.score = s.score;
-      pl.entries = b.entries || {};
+      pl.entries = next;
       await db.saveRoom(r);
       push(r.code);
-      return json(res, 200, s);
+      return json(res, 200, { score: s.score, ok: settings.greenFeedback ? s.ok : [] });
     }
 
     return json(res, 404, { error: 'Not found' });

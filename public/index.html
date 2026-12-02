@@ -15,6 +15,14 @@ button{background:var(--ac);color:#0f1b2d;border:0;font-weight:700;cursor:pointe
 .c{width:32px;height:32px;position:relative}.c.f{background:var(--card);border:1px solid var(--tx)}.c b{position:absolute;top:0;left:2px;font-size:9px;color:var(--mu);z-index:1}
 .c span,.c input{width:100%;height:100%;border:0;background:transparent;text-align:center;font-weight:700;font-size:17px;padding:0;text-transform:uppercase;display:block;line-height:30px}
 .c.ok{background:rgba(31,138,76,.25) !important;border-color:var(--ok) !important}.c.rev{background:rgba(140,150,165,.22) !important;border-color:var(--mu) !important}.c.wrong{background:rgba(192,57,43,.18) !important;border-color:var(--bad) !important}
+.c.f.locked{background:rgba(140,150,165,.16)}.c.f.locked input{cursor:not-allowed}
+.sw-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--bd)}.sw-row:last-child{border-bottom:0}
+.sw{position:relative;display:inline-flex;align-items:center;cursor:pointer;flex-shrink:0}
+.sw input{position:absolute;opacity:0;width:0;height:0}
+.sw-track{width:42px;height:24px;border-radius:99px;background:var(--bd);transition:background .2s;position:relative;display:inline-block}
+.sw-track::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--card);transition:transform .2s;box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.sw input:checked+.sw-track{background:var(--ac)}.sw input:checked+.sw-track::after{transform:translateX(18px)}
+.sub-toggles{margin:4px 0 6px 16px;padding-left:14px;border-left:2px solid var(--bd)}
 .c.rev input,.c.rev span{color:var(--mu) !important}
 .c .w-typed{position:absolute;top:1px;right:2px;font-size:9.5px;color:var(--bad);font-weight:800;z-index:2;line-height:1}
 .c .w-typed s{text-decoration:line-through;opacity:.9}
@@ -390,7 +398,56 @@ async function admin(){
   <div class="card"><h2>Built-in set: ${esc(BUILTIN.title)}</h2><div class="row"><select id="bs"><option value="all">All 50 words (one big grid)</option>${BUILTIN.categories.map((c,i)=>`<option value="${i}">${esc(c.name)} (${c.questions.length} words)</option>`).join("")}</select><button id="bl">Load &amp; generate</button></div></div>
   <div class="card"><h2>Import a set</h2><p class="mu">Paste JSON <code>[{"answer":"STARTUP","clue":"..."}]</code>, the categories format, or lines like <code>STARTUP: A young business</code>, or load a file.</p>
   <textarea id="src"></textarea><div class="row"><input type="file" id="file" accept=".json,.txt,.csv"><input id="ttl" placeholder="Set title" value="My crossword"><button id="gen">Generate crossword</button></div></div>
+  <div class="card">
+    <h2>Game Rules</h2>
+    <div class="sw-row">
+      <div>
+        <b>Green Word Feedback</b>
+        <div class="mu" style="font-size:12.5px">Highlight completed correct words in green during the game. Turn off to hide completion feedback.</div>
+      </div>
+      <label class="sw"><input type="checkbox" id="optGreen" checked><span class="sw-track"></span></label>
+    </div>
+    <div class="sw-row">
+      <div>
+        <b>Write Only Once</b>
+        <div class="mu" style="font-size:12.5px">Prevent erasing or rewriting once entered.</div>
+      </div>
+      <label class="sw"><input type="checkbox" id="optWriteOnce"><span class="sw-track"></span></label>
+    </div>
+    <div id="writeOnceModes" class="sub-toggles" style="display:none">
+      <div class="sw-row">
+        <div>
+          <b>Word-based Lock</b>
+          <div class="mu" style="font-size:12.5px">Once all blocks of a word are occupied, that word cannot be erased or rewritten.</div>
+        </div>
+        <label class="sw"><input type="checkbox" id="optModeWord"><span class="sw-track"></span></label>
+      </div>
+      <div class="sw-row">
+        <div>
+          <b>Letter-based Lock</b>
+          <div class="mu" style="font-size:12.5px">Once a letter is typed in a block, it is immediately locked and cannot be removed.</div>
+        </div>
+        <label class="sw"><input type="checkbox" id="optModeLetter" checked><span class="sw-track"></span></label>
+      </div>
+    </div>
+  </div>
   <div id="out"></div><div class="card"><h2>Rooms</h2><div id="rooms" class="mu">None yet.</div></div>`;
+  const getRules=()=>({
+    greenFeedback:$("#optGreen").checked,
+    writeOnce:$("#optWriteOnce").checked,
+    writeOnceMode:$("#optModeWord").checked?"word":"letter"
+  });
+  $("#optWriteOnce").onchange=()=>{
+    $("#writeOnceModes").style.display=$("#optWriteOnce").checked?"block":"none";
+  };
+  $("#optModeWord").onchange=()=>{
+    if($("#optModeWord").checked){$("#optModeLetter").checked=false;}
+    else{$("#optModeLetter").checked=true;}
+  };
+  $("#optModeLetter").onchange=()=>{
+    if($("#optModeLetter").checked){$("#optModeWord").checked=false;}
+    else{$("#optModeWord").checked=true;}
+  };
   $("#bl").onclick=()=>{const v=$("#bs").value,qs=v=="all"?BUILTIN.categories.flatMap(c=>c.questions):BUILTIN.categories[v].questions;$("#src").value=JSON.stringify(qs.map(q=>({answer:q.answer,clue:q.question})),null,1);$("#ttl").value=v=="all"?"Startup Playbook: All 50":"Startup Playbook: "+BUILTIN.categories[v].name;$("#gen").click()};
   $("#file").onchange=async e=>{const f=e.target.files[0];if(f)$("#src").value=await f.text()};
   $("#gen").onclick=()=>{$("#gen").textContent="Generating...";setTimeout(()=>{show(generate(parse($("#src").value),$("#ttl").value));$("#gen").textContent="Generate crossword"},30)};
@@ -402,12 +459,30 @@ async function admin(){
     <div class="row"><button class="s" id="cp">Copy JSON</button><a id="dl" download="crossword.json" href="${URL.createObjectURL(new Blob([J],{type:"application/json"}))}"><button class="s">Download JSON</button></a><button class="s" id="rg">Regenerate layout</button></div>
     <div class="row"><label>Total time (minutes) <input id="min" type="number" min="1" value="10" style="width:80px"></label><button id="mk">Create room</button></div></div>`;
     $("#cp").onclick=()=>navigator.clipboard&&navigator.clipboard.writeText(J);$("#rg").onclick=()=>$("#gen").click();
-    $("#mk").onclick=async()=>{try{const r=await api("POST","/api/admin/rooms",{puzzle:p,minutes:+$("#min").value||10},true);$("#mk").textContent="Room "+r.code+" created";load()}catch(e){alert(e.message)}}}
-  async function load(){try{const rs=await api("GET","/api/admin/rooms",null,true);if(!rs.length)return;
-    $("#rooms").innerHTML=rs.map(r=>`<div class="card"><div class="row"><span class="big">${r.code}</span><b>${esc(r.title)}</b><span class="pill">${r.status}</span><span class="pill">${r.minutes} min</span><span class="pill">${r.players.length} joined</span>
+    $("#mk").onclick=async()=>{try{const r=await api("POST","/api/admin/rooms",{puzzle:p,minutes:+$("#min").value||10,settings:getRules()},true);$("#mk").textContent="Room "+r.code+" created";load()}catch(e){alert(e.message)}}}
+  async function load(){try{const rs=await api("GET","/api/admin/rooms",null,true);if(!rs.length){$("#rooms").innerHTML="None yet.";return}
+    $("#rooms").innerHTML=rs.map(r=>{
+      const st=r.settings||{greenFeedback:true,writeOnce:false,writeOnceMode:"letter"};
+      const woLabel=st.writeOnce?(st.writeOnceMode==="word"?"Write Once: Word":"Write Once: Letter"):"Write Once: OFF";
+      return `<div class="card"><div class="row"><span class="big">${r.code}</span><b>${esc(r.title)}</b><span class="pill">${r.status}</span><span class="pill">${r.minutes} min</span><span class="pill">${r.players.length} joined</span>
+      <span class="pill" style="color:${st.greenFeedback?"var(--ok)":"var(--mu)"}">Green: ${st.greenFeedback?"ON":"OFF"}</span>
+      <span class="pill" style="color:${st.writeOnce?"var(--ac)":"var(--mu)"}">${woLabel}</span>
       ${r.status=="lobby"?`<button data-a="start" data-c="${r.code}">Start game</button>`:""}${r.status=="live"?`<button data-a="end" data-c="${r.code}">End now</button>`:""}<button class="s" data-a="delete" data-c="${r.code}">Delete</button></div>
-      ${r.players.length?`<table><tr><th>Player</th><th>Score</th></tr>${r.players.map(p=>`<tr><td>${esc(p.name)}</td><td>${p.score}</td></tr>`).join("")}</table>`:""}</div>`).join("");
-    $("#rooms").querySelectorAll("button").forEach(b=>b.onclick=async()=>{await api("POST",`/api/admin/rooms/${b.dataset.c}/${b.dataset.a}`,{},true);load()})}catch(e){}}
+      <div class="row" style="font-size:12.5px">
+        <button class="s" data-s="green" data-c="${r.code}" data-v="${st.greenFeedback?0:1}" style="padding:4px 10px">${st.greenFeedback?"Disable Green":"Enable Green"}</button>
+        <button class="s" data-s="wo" data-c="${r.code}" data-v="${st.writeOnce?0:1}" style="padding:4px 10px">${st.writeOnce?"Disable Write Once":"Enable Write Once"}</button>
+        ${st.writeOnce?`<button class="s" data-s="mode" data-c="${r.code}" data-v="${st.writeOnceMode==="word"?"letter":"word"}" style="padding:4px 10px">Switch to ${st.writeOnceMode==="word"?"Letter-based":"Word-based"}</button>`:""}
+      </div>
+      ${r.players.length?`<table><tr><th>Player</th><th>Score</th></tr>${r.players.map(p=>`<tr><td>${esc(p.name)}</td><td>${p.score}</td></tr>`).join("")}</table>`:""}</div>`;
+    }).join("");
+    $("#rooms").querySelectorAll("button[data-a]").forEach(b=>b.onclick=async()=>{await api("POST",`/api/admin/rooms/${b.dataset.c}/${b.dataset.a}`,{},true);load()});
+    $("#rooms").querySelectorAll("button[data-s]").forEach(b=>b.onclick=async()=>{
+      const k=b.dataset.s,v=b.dataset.v;
+      const payload=k==="green"?{greenFeedback:v==="1"}:k==="wo"?{writeOnce:v==="1"}:{writeOnceMode:v};
+      await api("POST",`/api/admin/rooms/${b.dataset.c}/settings`,payload,true);
+      load();
+    });
+  }catch(e){}}
   load();tick=setInterval(load,2000)}
 
 /* ---------- HOME / PLAYER ---------- */
@@ -419,9 +494,62 @@ function home(){
   $("#jn").onclick=go;$("#cd").onkeydown=e=>{if(e.key=="Enter")go()}}
 
 function play(code,name,pid){
-  $("#app").innerHTML=`<div class="card"><div class="row"><b id="rt"></b><span class="pill">You: ${esc(name)}</span><span class="big" id="tm"></span></div><div id="endNotice" style="display:none"></div><div id="body"><p class="mu">Connecting...</p></div></div><div class="card"><h2>Leaderboard</h2><div id="lb"></div></div>`;
-  let st=null,puz=null,started=false,over=false,off=0,t;
+  $("#app").innerHTML=`<div class="card"><div class="row"><b id="rt"></b><span class="pill">You: ${esc(name)}</span><span id="rulePills" style="display:inline-flex;gap:6px;flex-wrap:wrap"></span><span class="big" id="tm"></span></div><div id="endNotice" style="display:none"></div><div id="body"><p class="mu">Connecting...</p></div></div><div class="card" id="lbCard" style="display:none"><h2>Leaderboard</h2><div id="lb"></div></div>`;
+  let st=null,puz=null,started=false,over=false,off=0,t,sendSeq=0,dir="across";
+  let rules={greenFeedback:true,writeOnce:false,writeOnceMode:"letter"};
   const lock=()=>document.querySelectorAll("#body input").forEach(i=>i.disabled=true);
+  const renderRulePills=()=>{
+    const el=$("#rulePills");
+    if(!el)return;
+    const pills=[];
+    if(!rules.greenFeedback) pills.push(`<span class="pill" style="color:var(--mu)">No Green Feedback</span>`);
+    if(rules.writeOnce) pills.push(`<span class="pill" style="color:var(--ac)">Write Once (${rules.writeOnceMode==="word"?"Word":"Letter"})</span>`);
+    el.innerHTML=pills.join("");
+  };
+  const lockInput=(inp)=>{
+    if(!inp)return;
+    inp.readOnly=true;
+    const cell=inp.parentElement;
+    if(cell) cell.classList.add("locked");
+  };
+  const applyLocks=()=>{
+    if(over||!puz)return;
+    const inputs=document.querySelectorAll("#body input");
+    if(!rules.writeOnce){
+      inputs.forEach(inp=>{
+        inp.readOnly=false;
+        if(inp.parentElement) inp.parentElement.classList.remove("locked");
+      });
+      return;
+    }
+    if(rules.writeOnceMode==="letter"){
+      inputs.forEach(inp=>{
+        if(inp.value.trim()) lockInput(inp);
+      });
+      return;
+    }
+    if(rules.writeOnceMode==="word"){
+      for(const w of (puz.words||[])){
+        const cells=[];
+        let allFilled=true;
+        for(let i=0;i<w.answer.length;i++){
+          const R=w.row+(w.direction==="down"?i:0);
+          const C=w.col+(w.direction==="across"?i:0);
+          const el=document.querySelector(`#body input[data-r="${R}"][data-c="${C}"]`);
+          if(!el||!el.value.trim()){allFilled=false;break}
+          cells.push(el);
+        }
+        if(allFilled) cells.forEach(lockInput);
+      }
+    }
+  };
+  const showLeaderboard=(players)=>{
+    const lbCard=$("#lbCard");
+    if(lbCard) lbCard.style.display="";
+    if(players){
+      $("#lb").innerHTML=`<table>${players.map((p,i)=>`<tr><td>${i+1}</td><td>${esc(p.name)}</td><td><b>${p.score}</b></td></tr>`).join("")}</table>`;
+    }
+  };
 
   const revealGridAnswers=()=>{
     if(!puz||!puz.solutionGrid)return;
@@ -484,13 +612,16 @@ function play(code,name,pid){
   const finish=async()=>{
     if(over)return;
     over=true;
+    clearTimeout(t);
     $("#tm").textContent="Time's up";
     lock();
-    await send();
+    showLeaderboard(st&&st.players);
+    await send(true);
 
     // Fetch revealed puzzle solution from server
     try{
       const r=await api("GET","/api/rooms/"+code);
+      if(r&&r.players) showLeaderboard(r.players);
       if(r&&r.puzzle){
         puz=r.puzzle;
         revealGridAnswers();
@@ -532,58 +663,187 @@ function play(code,name,pid){
     }catch(e){}
   };
 
-  async function send(){
+  function isAnyWordFilledAt(r,c){
+    if(!puz||!puz.words)return false;
+    for(const w of puz.words){
+      const len=w.answer.length;
+      const inWord=w.direction==="across"
+        ? (r===w.row && c>=w.col && c<w.col+len)
+        : (c===w.col && r>=w.row && r<w.row+len);
+      if(!inWord)continue;
+      let filled=true;
+      for(let i=0;i<len;i++){
+        const R=w.row+(w.direction==="down"?i:0);
+        const C=w.col+(w.direction==="across"?i:0);
+        const el=document.querySelector(`#body input[data-r="${R}"][data-c="${C}"]`);
+        if(!el||!el.value.trim()){filled=false;break}
+      }
+      if(filled)return true;
+    }
+    return false;
+  }
+
+  async function send(allowAfterOver=false){
+    const mySeq=++sendSeq;
     const e={};
     document.querySelectorAll("#body input").forEach(i=>{if(i.value)e[i.dataset.r+","+i.dataset.c]=i.value});
     ls.set("cw_entries_"+code, JSON.stringify(e));
+    const submit=()=>api("POST",`/api/rooms/${code}/answer`,{pid,entries:e});
     try{
-      const r=await api("POST",`/api/rooms/${code}/answer`,{pid,entries:e});
-      document.querySelectorAll(".c.f").forEach(c=>c.classList.remove("ok"));
-      (r.ok||[]).forEach(k=>{
-        const [a,b]=k.split(",");
-        const el=document.getElementById(`k${a}_${b}`);
-        el&&el.classList.add("ok");
-      });
+      let r;
+      try{
+        r=await submit();
+      }catch(err){
+        if(err&&err.status===400&&String(err.message||"").toLowerCase().includes("join")){
+          const joined=await api("POST",`/api/rooms/${code}/join`,{name});
+          if(joined&&joined.pid){
+            pid=joined.pid;
+            ls.set("pid_"+code,pid);
+            r=await submit();
+          }else{
+            throw err;
+          }
+        }else{
+          throw err;
+        }
+      }
+      if(mySeq!==sendSeq)return;
+      if(!over||allowAfterOver){
+        document.querySelectorAll(".c.f").forEach(c=>c.classList.remove("ok"));
+        if(rules.greenFeedback){
+          (r.ok||[]).forEach(k=>{
+            const [a,b]=k.split(",");
+            const el=document.getElementById(`k${a}_${b}`);
+            el&&el.classList.add("ok");
+          });
+        }
+      }
       if(r.ended&&!over)finish();
     }catch(x){}
   }
 
   async function onState(s){
     st=s;off=(s.serverNow||Date.now())-Date.now();
+    if(s.settings){
+      rules={
+        greenFeedback:s.settings.greenFeedback===undefined?true:Boolean(s.settings.greenFeedback),
+        writeOnce:Boolean(s.settings.writeOnce),
+        writeOnceMode:s.settings.writeOnceMode==="word"?"word":"letter"
+      };
+      renderRulePills();
+      if(!over&&!rules.greenFeedback){
+        document.querySelectorAll(".c.f").forEach(c=>c.classList.remove("ok"));
+      }
+      if(started&&!over) applyLocks();
+    }
     $("#rt").textContent=s.title+" - "+code;
     $("#lb").innerHTML=`<table>${s.players.map((p,i)=>`<tr><td>${i+1}</td><td>${esc(p.name)}</td><td><b>${p.score}</b></td></tr>`).join("")}</table>`;
+    const lbCard=$("#lbCard");
+    if(lbCard) lbCard.style.display=(s.status==="ended"||over)?"":"none";
     if(s.status=="lobby")$("#body").innerHTML=`<p class="mu">Waiting for the admin to start the game... (${s.minutes} minutes)</p>`;
     if(s.status=="deleted"){$("#body").textContent="This room was closed.";return}
     if((s.status=="live"||s.status=="ended")&&!started){
       started=true;
       const r=await api("GET","/api/rooms/"+code);
       puz=r.puzzle;
+      if(r.settings){
+        rules={
+          greenFeedback:r.settings.greenFeedback===undefined?true:Boolean(r.settings.greenFeedback),
+          writeOnce:Boolean(r.settings.writeOnce),
+          writeOnceMode:r.settings.writeOnceMode==="word"?"word":"letter"
+        };
+        renderRulePills();
+      }
       const entries=JSON.parse(ls.get("cw_entries_"+code)||"{}");
       $("#body").innerHTML=gridHTML(puz,true)+`<div id="cluesWrapper">${cluesHTML(puz,s.status=="ended",code,entries)}</div>`;
+      let hasSaved=false;
+      for(const [k,v] of Object.entries(entries)){
+        const [rr,cc]=k.split(",");
+        const el=document.querySelector(`#body input[data-r="${rr}"][data-c="${cc}"]`);
+        if(el&&v){el.value=String(v).toUpperCase().slice(0,1);hasSaved=true}
+      }
       wire();
+      applyLocks();
       wirePopQuestions(code);
       if(s.status=="ended")finish();
+      else if(hasSaved)send();
     }
     if(s.status=="ended"&&!over)finish();
   }
 
+  function focusCell(r,c){
+    const el=document.querySelector(`#body input[data-r="${r}"][data-c="${c}"]`);
+    if(el&&!el.disabled){el.focus();if(!el.readOnly)el.select();return true}
+    return false;
+  }
+
+  function advanceAlongWord(r,c,dr,dc){
+    let nr=r+dr,nc=c+dc;
+    let firstCell=null;
+    while(puz&&nr>=0&&nr<puz.rows&&nc>=0&&nc<puz.cols){
+      const el=document.querySelector(`#body input[data-r="${nr}"][data-c="${nc}"]`);
+      if(!el||el.disabled)break;
+      if(!firstCell)firstCell=el;
+      if(!el.readOnly){el.focus();el.select();return true}
+      nr+=dr;nc+=dc;
+    }
+    if(firstCell){firstCell.focus();return true}
+    return false;
+  }
+
+  function moveByArrow(r,c,dr,dc){
+    if(!puz)return;
+    let nr=r+dr,nc=c+dc;
+    while(nr>=0&&nr<puz.rows&&nc>=0&&nc<puz.cols){
+      if(focusCell(nr,nc))return;
+      nr+=dr;nc+=dc;
+    }
+  }
+
   function wire(){
     document.querySelectorAll("#body input").forEach(inp=>{
+      inp.onfocus=()=>{if(!inp.readOnly)inp.select()};
+      inp.onmouseup=e=>{e.preventDefault();if(!inp.readOnly)inp.select()};
+      inp.onpaste=e=>{if(inp.readOnly)e.preventDefault()};
+      inp.oncut=e=>{if(inp.readOnly)e.preventDefault()};
       inp.oninput=()=>{
-        inp.value=inp.value.toUpperCase().replace(/[^A-Z]/g,"");
+        if(inp.readOnly)return;
+        inp.value=inp.value.toUpperCase().replace(/[^A-Z]/g,"").slice(-1);
         const r=+inp.dataset.r,c=+inp.dataset.c;
+        applyLocks();
         if(inp.value){
-          const n=document.querySelector(`input[data-r="${r}"][data-c="${c+1}"]`)||document.querySelector(`input[data-r="${r+1}"][data-c="${c}"]`);
-          n&&n.focus();
+          if(dir==="down"){
+            advanceAlongWord(r,c,1,0)||advanceAlongWord(r,c,0,1);
+          }else{
+            advanceAlongWord(r,c,0,1)||advanceAlongWord(r,c,1,0);
+          }
         }
         clearTimeout(t);
-        t=setTimeout(send,350);
+        if(isAnyWordFilledAt(r,c)){
+          send();
+        }else{
+          t=setTimeout(send,180);
+        }
       };
       inp.onkeydown=e=>{
+        const r=+inp.dataset.r,c=+inp.dataset.c;
+        if(e.key==="ArrowRight"){e.preventDefault();dir="across";moveByArrow(r,c,0,1);return}
+        if(e.key==="ArrowLeft"){e.preventDefault();dir="across";moveByArrow(r,c,0,-1);return}
+        if(e.key==="ArrowDown"){e.preventDefault();dir="down";moveByArrow(r,c,1,0);return}
+        if(e.key==="ArrowUp"){e.preventDefault();dir="down";moveByArrow(r,c,-1,0);return}
+        if(inp.readOnly){
+          if(e.key==="Backspace"||e.key==="Delete"||e.key.length===1){
+            e.preventDefault();
+          }
+          return;
+        }
         if(e.key=="Backspace"&&!inp.value){
-          const r=+inp.dataset.r,c=+inp.dataset.c;
-          const n=document.querySelector(`input[data-r="${r}"][data-c="${c-1}"]`)||document.querySelector(`input[data-r="${r-1}"][data-c="${c}"]`);
-          n&&n.focus();
+          e.preventDefault();
+          if(dir==="down"){
+            focusCell(r-1,c)||focusCell(r,c-1);
+          }else{
+            focusCell(r,c-1)||focusCell(r-1,c);
+          }
         }
       };
     });
