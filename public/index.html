@@ -23,6 +23,8 @@ button{background:var(--ac);color:#0f1b2d;border:0;font-weight:700;cursor:pointe
 .sw-track::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--card);transition:transform .2s;box-shadow:0 1px 2px rgba(0,0,0,.25)}
 .sw input:checked+.sw-track{background:var(--ac)}.sw input:checked+.sw-track::after{transform:translateX(18px)}
 .sub-toggles{margin:4px 0 6px 16px;padding-left:14px;border-left:2px solid var(--bd)}
+.cfm-bg{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:100;padding:16px}
+.cfm-box{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:16px 18px;width:100%;max-width:340px;box-shadow:0 12px 32px rgba(0,0,0,.35)}
 .c.rev input,.c.rev span{color:var(--mu) !important}
 .c .w-typed{position:absolute;top:1px;right:2px;font-size:9.5px;color:var(--bad);font-weight:800;z-index:2;line-height:1}
 .c .w-typed s{text-decoration:line-through;opacity:.9}
@@ -588,18 +590,48 @@ async function wordBankView(){
               <td>${esc(w.question)}</td>
               <td style="text-align:center;font-weight:700">${w.letters}</td>
               <td style="font-weight:800;letter-spacing:.05em;color:var(--ok)">${esc(w.word)}</td>
-              ${canEdit?`<td><button type="button" class="s" data-del-word="${w.id}" title="Remove from bank" style="padding:2px 7px;font-size:12px">×</button></td>`:""}
+              ${canEdit?`<td><button type="button" class="s" data-del-word="${w.id}" data-del-label="${esc(w.word)}" title="Remove from bank" style="padding:2px 7px;font-size:12px">×</button></td>`:""}
             </tr>
           `).join("")}
         </tbody>
       </table>
     `;
     if(canEdit){
-      wrap.querySelectorAll("button[data-del-word]").forEach(btn=>{
-        btn.onclick=async()=>{
-          await api("POST",`/api/admin/words/${btn.dataset.delWord}/delete`,{},true);
+      const confirmDelete=(id,word)=>{
+        const old=$("#cfmModal");if(old)old.remove();
+        const modal=document.createElement("div");
+        modal.id="cfmModal";
+        modal.className="cfm-bg";
+        modal.innerHTML=`
+          <div class="cfm-box" role="dialog" aria-modal="true">
+            <h2 style="margin:0 0 6px;font-size:1em">Remove word?</h2>
+            <p class="mu" style="margin:0 0 14px;font-size:13.5px">Delete <b style="color:var(--tx)">${esc(word)}</b> from the Word Bank? Press <b>Enter</b> to confirm.</p>
+            <div class="row" style="justify-content:flex-end;margin:0">
+              <button type="button" class="s" id="cfmCancel">Cancel</button>
+              <button type="button" id="cfmOk" style="background:var(--bad);color:#fff">Delete</button>
+            </div>
+          </div>
+        `;
+        document.body.appendChild(modal);
+        const close=()=>{window.removeEventListener("keydown",onKey);modal.remove()};
+        const doDel=async()=>{
+          const okBtn=$("#cfmOk");if(okBtn)okBtn.disabled=true;
+          close();
+          await api("POST",`/api/admin/words/${id}/delete`,{},true);
           loadWords();
         };
+        const onKey=e=>{
+          if(e.key==="Enter"){e.preventDefault();doDel();}
+          else if(e.key==="Escape"){e.preventDefault();close();}
+        };
+        window.addEventListener("keydown",onKey);
+        modal.onclick=e=>{if(e.target===modal)close()};
+        $("#cfmCancel").onclick=close;
+        $("#cfmOk").onclick=doDel;
+        $("#cfmOk").focus();
+      };
+      wrap.querySelectorAll("button[data-del-word]").forEach(btn=>{
+        btn.onclick=()=>confirmDelete(btn.dataset.delWord,btn.dataset.delLabel);
       });
     }
   };
