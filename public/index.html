@@ -523,9 +523,11 @@ async function wordBankView(){
         <input id="wbPrefix" placeholder="Prefix" title="Filter words starting with..." style="width:125px;text-transform:uppercase">
         <input id="wbSuffix" placeholder="Postfix" title="Filter words ending with..." style="width:125px;text-transform:uppercase">
         <input id="wbLen" type="number" min="2" max="40" placeholder="Letters" style="width:95px">
-        <select id="wbSort" style="min-width:165px">
+        <select id="wbSort" style="min-width:195px">
           <option value="word_asc">Sort: A → Z</option>
           <option value="word_desc">Sort: Z → A</option>
+          <option value="prefix_group">Sort: Group by Prefix</option>
+          <option value="postfix_group">Sort: Group by Postfix</option>
           <option value="len_asc">Sort: Shortest first</option>
           <option value="len_desc">Sort: Longest first</option>
           <option value="recent">Sort: Most recent</option>
@@ -554,13 +556,38 @@ async function wordBankView(){
       return true;
     });
 
-    list.sort((a,b)=>{
-      if(sort==="word_asc") return a.word.localeCompare(b.word);
-      if(sort==="word_desc") return b.word.localeCompare(a.word);
-      if(sort==="len_asc") return a.letters-b.letters || a.word.localeCompare(b.word);
-      if(sort==="len_desc") return b.letters-a.letters || a.word.localeCompare(b.word);
-      return (b.createdAt||0)-(a.createdAt||0) || b.id-a.id;
-    });
+    if(sort==="prefix_group"){
+      const c2={},c1={};
+      list.forEach(w=>{const p2=w.word.slice(0,2),p1=w.word.slice(0,1);c2[p2]=(c2[p2]||0)+1;c1[p1]=(c1[p1]||0)+1;});
+      const rank=w=>c2[w.word.slice(0,2)]>1?0:(c1[w.word.slice(0,1)]>1?1:2);
+      list.sort((a,b)=>{
+        const ra=rank(a),rb=rank(b);
+        if(ra!==rb) return ra-rb;
+        if(ra===0) return a.word.slice(0,2).localeCompare(b.word.slice(0,2)) || a.word.localeCompare(b.word);
+        if(ra===1) return a.word.slice(0,1).localeCompare(b.word.slice(0,1)) || a.word.localeCompare(b.word);
+        return a.word.localeCompare(b.word);
+      });
+    }else if(sort==="postfix_group"){
+      const c2={},c1={};
+      const rev=s=>s.split("").reverse().join("");
+      list.forEach(w=>{const s2=w.word.slice(-2),s1=w.word.slice(-1);c2[s2]=(c2[s2]||0)+1;c1[s1]=(c1[s1]||0)+1;});
+      const rank=w=>c2[w.word.slice(-2)]>1?0:(c1[w.word.slice(-1)]>1?1:2);
+      list.sort((a,b)=>{
+        const ra=rank(a),rb=rank(b);
+        if(ra!==rb) return ra-rb;
+        if(ra===0) return a.word.slice(-2).localeCompare(b.word.slice(-2)) || rev(a.word).localeCompare(rev(b.word));
+        if(ra===1) return a.word.slice(-1).localeCompare(b.word.slice(-1)) || rev(a.word).localeCompare(rev(b.word));
+        return a.word.localeCompare(b.word);
+      });
+    }else{
+      list.sort((a,b)=>{
+        if(sort==="word_asc") return a.word.localeCompare(b.word);
+        if(sort==="word_desc") return b.word.localeCompare(a.word);
+        if(sort==="len_asc") return a.letters-b.letters || a.word.localeCompare(b.word);
+        if(sort==="len_desc") return b.letters-a.letters || a.word.localeCompare(b.word);
+        return (b.createdAt||0)-(a.createdAt||0) || b.id-a.id;
+      });
+    }
     return { list, q, pre, suf, len, sort };
   };
 
@@ -669,7 +696,7 @@ async function wordBankView(){
     $("#wbExportPdf").onclick=()=>{
       const { list, q, pre, suf, len, sort }=getFilteredWords();
       if(!list.length){alert("No words to export with the current filters.");return}
-      const sortLabels={word_asc:"Alphabetical (A → Z)",word_desc:"Alphabetical (Z → A)",len_asc:"Letters (Shortest first)",len_desc:"Letters (Longest first)",recent:"Most recent"};
+      const sortLabels={word_asc:"Alphabetical (A → Z)",word_desc:"Alphabetical (Z → A)",prefix_group:"Grouped by Prefix (same start)",postfix_group:"Grouped by Postfix (same end)",len_asc:"Letters (Shortest first)",len_desc:"Letters (Longest first)",recent:"Most recent"};
       const activeFilters=[];
       if(q) activeFilters.push(`Search: "${q}"`);
       if(pre) activeFilters.push(`Prefix: "${pre}"`);
