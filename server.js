@@ -194,6 +194,20 @@ const handler = async (req, res) => {
     return json(res, 200, { ok: true, name: 'Crossword Rooms API', time: Date.now() });
   }
 
+  // Public global Word Bank endpoint
+  if (p === '/api/words' && m === 'GET') {
+    try {
+      const rooms = await db.getAllRooms();
+      for (const r of Object.values(rooms)) {
+        if (r && r.puzzle && Array.isArray(r.puzzle.words)) {
+          await db.saveWords(r.puzzle.words, r.title || r.code);
+        }
+      }
+    } catch (e) {}
+    const words = await db.getAllWords();
+    return json(res, 200, words);
+  }
+
   try {
     // Serve frontend for non-API routes
     if (!p.startsWith('/api/')) {
