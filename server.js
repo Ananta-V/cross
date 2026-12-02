@@ -208,6 +208,15 @@ const handler = async (req, res) => {
     return json(res, 200, words);
   }
 
+  if (p === '/api/words' && m === 'POST') {
+    const b = await body(req);
+    if (!Array.isArray(b.words) || b.words.length > 1000) {
+      return json(res, 400, { error: 'Expected words array (max 1000)' });
+    }
+    const added = await db.saveWords(b.words, b.source || 'Direct Add');
+    return json(res, 200, { ok: 1, added });
+  }
+
   try {
     // Serve frontend for non-API routes
     if (!p.startsWith('/api/')) {

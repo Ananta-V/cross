@@ -61,7 +61,8 @@ const BUILTIN={"title":"The Startup Playbook - Crossword Challenge","description
 
 /* ---------- crossword generator ---------- */
 function parse(txt){
-  txt=txt.trim();if(!txt)return[];
+  txt=String(txt||"").trim().replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,"").trim();
+  if(!txt)return[];
   try{const j=JSON.parse(txt);const a=Array.isArray(j)?j:j.categories?j.categories.flatMap(c=>c.questions):(j.words||j.items||[]);return a.map(x=>({answer:x.answer||x.word,clue:x.clue||x.question||""}))}catch(e){}
   return txt.split(/\n/).map(l=>l.split(/\s*[|:\t]\s*/)).filter(p=>p.length>1).map(p=>({answer:p[0],clue:p.slice(1).join(": ")}));
 }
@@ -514,7 +515,7 @@ async function wordBankView(){
           <span class="pill" id="wbCount">0 words</span>
         </div>
         <div class="row" style="margin:0">
-          ${canEdit?`<button type="button" class="s" id="wbSyncBuiltin" style="padding:6px 12px;font-size:13px">+ Save Built-in 50</button>`:""}
+          <button type="button" class="s" id="wbDirectAdd" style="padding:6px 12px;font-size:13px">+ Direct Add</button>
           <button type="button" id="wbExportPdf" style="padding:6px 14px;font-size:13px">📄 Export Filtered PDF</button>
         </div>
       </div>
@@ -679,16 +680,56 @@ async function wordBankView(){
   });
   if($("#wbSort")) $("#wbSort").onchange=renderWordBank;
 
-  if($("#wbSyncBuiltin")){
-    $("#wbSyncBuiltin").onclick=async()=>{
-      const btn=$("#wbSyncBuiltin");
-      btn.disabled=true;
-      const qs=BUILTIN.categories.flatMap(c=>c.questions).map(q=>({answer:q.answer,clue:q.question}));
-      try{
-        await api("POST","/api/admin/words",{words:qs,source:BUILTIN.title},true);
-        await loadWords();
-      }catch(e){alert(e.message)}
-      btn.disabled=false;
+  if($("#wbDirectAdd")){
+    $("#wbDirectAdd").onclick=()=>{
+      const old=$("#daModal");if(old)old.remove();
+      const modal=document.createElement("div");
+      modal.id="daModal";
+      modal.className="cfm-bg";
+      modal.innerHTML=`
+        <div class="cfm-box" style="max-width:540px" role="dialog" aria-modal="true">
+          <div class="row" style="justify-content:space-between;margin:0 0 6px">
+            <h2 style="margin:0;font-size:1.05em">Direct Add Words</h2>
+            <button type="button" class="s" id="daCpFmt" style="padding:4px 10px;font-size:12px">📋 Copy JSON Format</button>
+          </div>
+          <p class="mu" style="margin:0 0 8px;font-size:12.5px">Paste JSON <code>[{"answer":"STARTUP","clue":"..."}]</code> (or lines like <code>STARTUP: Clue</code>) to save directly into the Word Bank.</p>
+          <textarea id="daInput" placeholder='[\n  { "answer": "STARTUP", "clue": "A newly created business..." }\n]' style="min-height:160px;margin-bottom:8px"></textarea>
+          <div id="daMsg" class="warn" style="font-size:12.5px;margin-bottom:8px"></div>
+          <div class="row" style="justify-content:flex-end;margin:0">
+            <button type="button" class="s" id="daCancel">Cancel</button>
+            <button type="button" id="daSubmit">Add to Word Bank</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(modal);
+      const close=()=>{window.removeEventListener("keydown",onKey);modal.remove()};
+      const onKey=e=>{if(e.key==="Escape"){e.preventDefault();close()}};
+      window.addEventListener("keydown",onKey);
+      modal.onclick=e=>{if(e.target===modal)close()};
+      $("#daCancel").onclick=close;
+      $("#daCpFmt").onclick=async()=>{
+        const fmt=`Generate a crossword word set as a valid JSON array inside a single copyable \`\`\`json code block (no extra text outside the code block).\nRules:\n- "answer": single uppercase word, letters A-Z only, no spaces or punctuation, minimum 2 letters.\n- "clue": clear, concise question or clue for the answer.\n- Include overlapping letters across words so they intersect well in a crossword grid.\n\nFormat:\n\`\`\`json\n[\n  { "answer": "STARTUP", "clue": "A newly created business built to solve a problem" },\n  { "answer": "FOUNDER", "clue": "Person who starts and takes responsibility for a company" }\n]\n\`\`\``;
+        try{await navigator.clipboard.writeText(fmt)}catch(e){const ta=document.createElement("textarea");ta.value=fmt;document.body.appendChild(ta);ta.select();document.execCommand("copy");ta.remove()}
+        const b=$("#daCpFmt"),oldTxt=b.textContent;b.textContent="✔ Copied!";setTimeout(()=>{if(b)b.textContent=oldTxt},1600);
+      };
+      $("#daSubmit").onclick=async()=>{
+        const items=parse($("#daInput").value).map(i=>({answer:String(i.answer||"").toUpperCase().replace(/[^A-Z]/g,""),clue:String(i.clue||"").trim()})).filter(w=>w.answer.length>=2&&w.clue);
+        if(!items.length){
+          $("#daMsg").textContent="No valid words found. Check your JSON format.";
+          return;
+        }
+        const btn=$("#daSubmit");
+        btn.disabled=true;btn.textContent="Saving...";
+        try{
+          await api("POST","/api/words",{words:items,source:"Direct Add"});
+          close();
+          await loadWords();
+        }catch(err){
+          $("#daMsg").textContent=err.message||"Failed to add words.";
+          btn.disabled=false;btn.textContent="Add to Word Bank";
+        }
+      };
+      setTimeout(()=>$("#daInput")?.focus(),30);
     };
   }
 
