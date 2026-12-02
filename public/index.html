@@ -449,7 +449,7 @@ async function admin(){
     else{$("#optModeWord").checked=true;}
   };
   $("#cpFmt").onclick=async()=>{
-    const fmt=`Generate a crossword word set as a valid JSON array ONLY (no markdown, no extra text).\nRules:\n- "answer": single uppercase word, letters A-Z only, no spaces or punctuation, minimum 2 letters.\n- "clue": clear, concise question or clue for the answer.\n- Include overlapping letters across words so they intersect well in a crossword grid.\n\nFormat:\n[\n  { "answer": "STARTUP", "clue": "A newly created business built to solve a problem" },\n  { "answer": "FOUNDER", "clue": "Person who starts and takes responsibility for a company" }\n]`;
+    const fmt=`Generate a crossword word set as a valid JSON array inside a single copyable \`\`\`json code block (no extra text outside the code block).\nRules:\n- "answer": single uppercase word, letters A-Z only, no spaces or punctuation, minimum 2 letters.\n- "clue": clear, concise question or clue for the answer.\n- Include overlapping letters across words so they intersect well in a crossword grid.\n\nFormat:\n\`\`\`json\n[\n  { "answer": "STARTUP", "clue": "A newly created business built to solve a problem" },\n  { "answer": "FOUNDER", "clue": "Person who starts and takes responsibility for a company" }\n]\n\`\`\``;
     try{
       await navigator.clipboard.writeText(fmt);
     }catch(e){
