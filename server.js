@@ -190,7 +190,7 @@ const handler = async (req, res) => {
   }
 
   // API root / health check
-  if ((p === '/api' || p === '/api/') && m === 'GET') {
+  if ((p === '/api' || p === '/api/' || p === '/api/index.js' || p === '/api/health') && m === 'GET') {
     return json(res, 200, { ok: true, name: 'Crossword Rooms API', db: db.type, time: Date.now() });
   }
 
